@@ -14,7 +14,7 @@ namespace Notch;
 /// 鼠标停在刘海上出来的清单：一天一页，左右滑换天。
 public sealed class TodayPage : StackPanel, ITurnable
 {
-    private const int Days = 7, Most = 6;
+    private const int Days = 7, Plenty = 6;
     /// 鼠标停着的那行，底色往两边多出这么宽。
     private const double Bleed = 8;
     /// 三列：钟点、记号、名字。
@@ -134,22 +134,21 @@ public sealed class TodayPage : StackPanel, ITurnable
 
         var items = Items(day, now);
         var timed = items.Where(i => !i.IsShelved).ToList();
-        // 装不下时先省掉过去了的日程，它们没什么要做的了。
-        var gone = timed.Where(i => i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Most)).ToHashSet();
-        var kept = items.Where(i => !gone.Contains(i)).Take(Most).ToList();
+        // 事多时省掉过去了的日程，它们没什么要做的了。还要做的全列出来。
+        var gone = timed.Where(i => i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
+        var kept = items.Where(i => !gone.Contains(i)).ToList();
         var next = timed.FirstOrDefault(i => dial.Index == 0 && i.At >= now);
         var entries = kept.Select(i => new Entry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, i == next)).ToList();
         // 圆点插在过去的和没到的中间。
         var bead = dial.Index == 0 ? entries.Count(e => !e.Item.IsShelved && e.Item.At < now) : -1;
-        var hidden = items.Count - kept.Count;
 
-        object[] signature = [day, bead, hidden, .. entries];
+        object[] signature = [day, bead, .. entries];
         if (direction == 0 && signature.SequenceEqual(shownRows)) { ShowMedia(); return; }
         shownRows = signature;
         // 换了一天，行都重新做，免得带着上回鼠标停过的样子；正在收走的那行留着。
         if (direction != 0) foreach (var key in rows.Keys.Except(completing.Keys).ToList()) rows.Remove(key);
         var height = body.Bounds.Height;
-        var page = Page(day, entries, bead, hidden);
+        var page = Page(day, entries, bead);
         if (direction == 0 || current is null)
         {
             body.Children.Clear();
@@ -188,7 +187,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
     }
 
-    private Control Page(DateTime day, List<Entry> entries, int bead, int hidden)
+    private Control Page(DateTime day, List<Entry> entries, int bead)
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         var marks = new List<Control>();
@@ -211,12 +210,6 @@ public sealed class TodayPage : StackPanel, ITurnable
             row.Margin = new Thickness(0, isFirstShelved ? 12 : 0, 0, 0);
             if (!entry.Item.IsShelved) marks.Add(row.Mark);
             stack.Children.Add(row);
-        }
-        if (hidden > 0)
-        {
-            var more = Look.One($"还有 {hidden} 件");
-            more.Margin = new Thickness(NameLeft, 8, 0, 0);
-            stack.Children.Add(more);
         }
         if (entries.Count == 0)
         {
