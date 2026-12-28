@@ -134,7 +134,7 @@ public sealed class DuePage : StackPanel, ITurnable
 {
     private readonly CheckTile tile = new();
     private readonly StrikeText name;
-    private readonly TextBlock time = Look.One("现在");
+    private readonly TextBlock time;
     private readonly Ruler? ruler;
     private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(150) };
     private bool isPointed, isOver;
@@ -151,7 +151,8 @@ public sealed class DuePage : StackPanel, ITurnable
         var isEvent = reminder.Kind == Kind.Event;
         // 还没到的往上取整，早到的几秒不算少一分钟。
         var late = (int)Math.Floor((now - reminder.Start).TotalMinutes);
-        // 提醒弹出来就是现在该做，推迟过、晚弹了都不提晚了多久。日程才说开始多久了。
+        // 右边写这会儿几点。推迟过、晚弹了的提醒都不提晚了多久，日程才说开始多久了。
+        time = Look.One($"{now:HH:mm}");
         if (late < 0 || (late > 0 && isEvent)) time.Text = Span(Math.Abs(late)) + (late > 0 ? "前" : "后");
         var indent = isEvent ? 18 : 57;
         Children.Add(Look.Row(isEvent ? new Border { Width = 4, MinHeight = 30, CornerRadius = new CornerRadius(2), Background = Look.Tint } : tile, name, time));
