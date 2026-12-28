@@ -36,13 +36,16 @@ internal sealed class Dav(string account, string password, HttpMessageHandler ha
     public async Task<Uri> FindHomeAsync(CancellationToken stop)
     {
         // iCloud 对这两步只认 Depth 0。
-        var principal = await FindAsync(Start, D + "current-user-principal", stop);
+        var principal = await FindAsync(Start, D + "current-user-principal", stop, isLogin: true);
         return await FindAsync(principal, C + "calendar-home-set", stop);
     }
 
-    private async Task<Uri> FindAsync(Uri at, XName name, CancellationToken stop)
+    private async Task<Uri> FindAsync(Uri at, XName name, CancellationToken stop, bool isLogin = false)
     {
-        var (found, from) = await PropfindAsync(at, 0, [name], stop);
+        var reply = await PropfindAsync(at, 0, [name], stop);
+        // 账户不存在时苹果回的是 403，不是 401。
+        if (isLogin && reply.Status == HttpStatusCode.Forbidden) throw new SyncException(SyncTrouble.BadPassword);
+        var (found, from) = Parse(reply);
         var href = found.Select(r => r.Props.Element(name)?.Element(D + "href")?.Value).FirstOrDefault(h => h is not null)
             ?? throw new SyncException(SyncTrouble.Server);
         return new Uri(from, href.Trim());
@@ -50,9 +53,9 @@ internal sealed class Dav(string account, string password, HttpMessageHandler ha
 
     public async Task<IReadOnlyList<DavCalendar>> ListAsync(Uri home, CancellationToken stop)
     {
-        var (found, from) = await PropfindAsync(home, 1,
+        var (found, from) = Parse(await PropfindAsync(home, 1,
             [D + "resourcetype", D + "displayname", D + "current-user-privilege-set", D + "sync-token",
-             Apple + "calendar-color", C + "supported-calendar-component-set", Server + "getctag"], stop);
+             Apple + "calendar-color", C + "supported-calendar-component-set", Server + "getctag"], stop));
         var list = new List<DavCalendar>();
         foreach (var (href, p) in found)
         {
@@ -125,10 +128,10 @@ internal sealed class Dav(string account, string password, HttpMessageHandler ha
         if (!reply.IsSuccess) throw new SyncException(SyncTrouble.Server);
     }
 
-    private async Task<(List<(string Href, XElement Props)>, Uri)> PropfindAsync(Uri at, int depth, XName[] names, CancellationToken stop)
+    private Task<Reply> PropfindAsync(Uri at, int depth, XName[] names, CancellationToken stop)
     {
         var body = new XElement(D + "propfind", new XElement(D + "prop", names.Select(n => new XElement(n))));
-        return Parse(await SendAsync("PROPFIND", at, body.ToString(), stop, ("Depth", $"{depth}")));
+        return SendAsync("PROPFIND", at, body.ToString(), stop, ("Depth", $"{depth}"));
     }
 
     /// multistatus 里每一件可能分几组属性，只要 200 的那组。

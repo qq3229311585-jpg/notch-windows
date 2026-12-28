@@ -8,6 +8,8 @@
 - `Try`：连网考 AI，考题在 `Try/考题.json`，用法写在 `Try.cs` 开头。
 - `Shots`：不开窗口，把每一步画成图。
 
+苹果账户连不上时，`zsh 试苹果密码.sh` 能单独试账户和密码。账户要填完整的邮箱：手机号没通过（401）；账户不存在时苹果回 403。
+
 常用：`dotnet test Tests`，`zsh 做试用版.sh`（改了代码以后），`zsh 试用.sh`。
 
 语音是 `qwen3-asr-flash`，AI 是 `deepseek-v4.1-flash`，都在千问平台，一把密钥。密钥和 App 专用密码都在菜单「设置」里填，存在钥匙串（Windows 是凭据管理器）。没在设置里填过密钥，就用以前的 `Application Support/Notch/key.txt`。

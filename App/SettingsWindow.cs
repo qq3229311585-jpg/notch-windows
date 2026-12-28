@@ -24,7 +24,7 @@ public sealed class SettingsWindow : Window
     private static SettingsWindow? shown;
 
     private readonly StackPanel cards = new() { Spacing = 14, Margin = new Thickness(22) };
-    private readonly TextBox account = Input("手机上登录的邮箱或手机号"), password = Input("xxxx-xxxx-xxxx-xxxx", true),
+    private readonly TextBox account = Input("完整的邮箱，带 @ 的"), password = Input("xxxx-xxxx-xxxx-xxxx", true),
         key = Input("sk- 开头的那一串", true);
     private SettingsState state = null!;
     private bool isHelpOpen, isListOpen, isBusy, isKeyOpen;
@@ -128,7 +128,13 @@ public sealed class SettingsWindow : Window
     public void Done(SyncTrouble? failed)
     {
         isBusy = false;
-        trouble = failed is null ? null : Words(failed.Value);
+        trouble = failed switch
+        {
+            null => null,
+            // 拿手机号、QQ 号当账户，苹果日历不认。
+            SyncTrouble.BadPassword when account.Text?.Contains('@') != true => "没通过，账户换成完整的邮箱试试",
+            _ => Words(failed.Value),
+        };
         if (failed is null) password.Text = "";
         Build();
     }

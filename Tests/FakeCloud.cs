@@ -58,7 +58,11 @@ public sealed class FakeCloud : HttpMessageHandler
             return moved;
         }
         var expected = Convert.ToBase64String(Encoding.UTF8.GetBytes($"example@icloud.com:{Password}"));
-        if (request.Headers.Authorization?.Parameter != expected) return new(HttpStatusCode.Unauthorized);
+        if (request.Headers.Authorization?.Parameter != expected)
+        {
+            var who = Encoding.UTF8.GetString(Convert.FromBase64String(request.Headers.Authorization?.Parameter ?? "")).Split(':')[0];
+            return new(who == "example@icloud.com" ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden);
+        }
         var path = Uri.UnescapeDataString(url.AbsolutePath);
         Before?.Invoke(method, path);
         var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(stop);

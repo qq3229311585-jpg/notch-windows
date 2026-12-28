@@ -255,6 +255,7 @@ public class ICloudTests : IDisposable
     [Fact] public async Task 专用密码不对什么都不记下()
     {
         Assert.Equal(SyncTrouble.BadPassword, await sync.ConnectAsync("example@icloud.com", "wrong"));
+        Assert.Equal(SyncTrouble.BadPassword, await sync.ConnectAsync("nobody@icloud.com", FakeCloud.Password));
         Assert.Null(secret);
         Assert.Null(settings.Account);
     }
