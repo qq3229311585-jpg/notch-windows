@@ -21,7 +21,9 @@ public static class Program
 #if TRIAL
         Log.IsDetailed = true;
 #endif
+        WindowsAlive.Wait(args);
         if (!WindowsSetup.Settle(args) || !WindowsOnce.Claim()) return;
+        WindowsAlive.Watch();
         Console.Error.WriteLine($"打开了，{NotchApp.Version}，Windows {Environment.OSVersion.Version}，在 {Path.GetDirectoryName(Environment.ProcessPath)}");
 #endif
         AppBuilder.Configure<NotchApp>()
@@ -96,6 +98,13 @@ public sealed class NotchApp : Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime life) return;
+        // 哪一处出了错，就那一下没办成，不能带着整个软件一起退。
+        Dispatcher.UIThread.UnhandledException += (_, e) =>
+        {
+            e.Handled = true;
+            Trip(e.Exception);
+        };
+        life.Exit += (_, _) => Console.Error.WriteLine($"退出了：{leftBy ?? "系统要关机或注销"}");
         settings = Settings.Load(Settings.DefaultPath);
         queue = new ReminderQueue(settings);
 #if WINDOWS
@@ -142,6 +151,14 @@ public sealed class NotchApp : Application
         });
         _ = watcher.StartAsync();
         AddTray(life);
+#if WINDOWS
+        // 头一次打开就设成开机自己启动，一直在后台。用户在设置里关掉以后不再动它。
+        if (!settings.IsResident)
+        {
+            desktop.StartsWithSystem = true;
+            Change(settings with { IsResident = true });
+        }
+#endif
         var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         clock.Tick += (_, _) => Beat();
         clock.Start();
@@ -160,7 +177,7 @@ public sealed class NotchApp : Application
         // 已经开着又双击一次图标，就是想看看设置。
 #if WINDOWS
         WindowsOnce.OnAgain(OpenSettings);
-        WindowsOnce.OnQuit(() => life.Shutdown());
+        WindowsOnce.OnQuit(() => Leave("换新版"));
 #endif
         if (this.TryGetFeature<IActivatableLifetime>() is { } again)
             again.Activated += (_, e) => { if (e.Kind == ActivationKind.Reopen) OpenSettings(); };
@@ -173,8 +190,28 @@ public sealed class NotchApp : Application
     /// 设置里填的优先，没有再看以前的密钥文件。
     private string? Key => secrets.Read("qianwen") ?? Cloud.SavedKey();
 
-    private void OpenSettings() => SettingsWindow.Open(calendars, secrets, () => settings, Change, desktop,
-        () => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown());
+    private void OpenSettings() => SettingsWindow.Open(calendars, secrets, () => settings, Change, desktop, () => Leave("设置里点的"));
+
+    /// 是谁让退的，写进日志，免得又说不清。
+    private string? leftBy;
+
+    private void Leave(string by)
+    {
+        leftBy = by;
+        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+    }
+
+    private string? tripped;
+    private DateTime trippedAt;
+
+    /// 同一个错会一遍一遍地来，隔一会儿记一次就够了。
+    private void Trip(Exception e)
+    {
+        var what = e.ToString();
+        if (what == tripped && DateTime.UtcNow - trippedAt < TimeSpan.FromSeconds(30)) return;
+        (tripped, trippedAt) = (what, DateTime.UtcNow);
+        Console.Error.WriteLine($"出错了，接着用：{what}");
+    }
 
     /// 跟 iCloud 对完一轮。密码失效了打开设置，只开一次。
     private void Synced()
@@ -657,7 +694,7 @@ public sealed class NotchApp : Application
             Item("打开日志", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{Log.File}\""))),
 #endif
             new NativeMenuItemSeparator(),
-            Item("退出", () => life.Shutdown()),
+            Item("退出 Notch", () => Leave("右下角图标点的")),
         };
         TrayIcon.SetIcons(this, [new TrayIcon { Icon = Mark(), ToolTipText = "Notch", Menu = menu }]);
     }

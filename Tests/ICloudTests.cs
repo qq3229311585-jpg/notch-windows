@@ -463,6 +463,16 @@ public class ICloudTests : IDisposable
         Assert.Equal("取快递", Assert.Single(agenda.Open(DateTime.Now)).Title);
     }
 
+    [Fact] public async Task 断开时文件被占着也不会崩()
+    {
+        await Connect();
+        File.Delete(EventsFile);
+        Directory.CreateDirectory(EventsFile);
+        sync.Disconnect();
+        Assert.Null(settings.Account);
+        Assert.Empty(sync.Calendars);
+    }
+
     [Fact] public void 老的记事文件照样能读()
     {
         File.WriteAllText(EventsFile, """[{"Id":"a","Title":"取快递","Start":"2026-12-29T17:00:00","Kind":"Todo","IsDone":false}]""");

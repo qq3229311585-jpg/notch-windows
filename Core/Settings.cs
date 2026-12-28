@@ -16,6 +16,8 @@ public sealed record Settings
     public bool ShowsPlaying { get; init; } = true;
     /// 播放器里显示歌词。要把歌名和歌手发到网上去查。
     public bool ShowsLyrics { get; init; } = true;
+    /// 已经替用户打开过一次开机自启了，以后听设置里的。
+    public bool IsResident { get; init; }
     /// iCloud 账户。专用密码不在这里，在系统的钥匙串里。
     public string? Account { get; init; }
     /// 记到哪个日历。没选就什么都不往 iCloud 写。

@@ -81,7 +81,9 @@ public sealed class CalendarSync(
         keepPassword(null);
         save(settings() with { Account = null, Calendar = null, SkippedCalendars = null });
         foreach (var e in agenda.All.Where(e => e.IsReadOnly).ToList()) agenda.Keep(e.Id, null);
-        agenda.Commit();
+        // 没存上也算断开了，下次存别的时候会一起存。
+        try { agenda.Commit(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"断开时没存上：{e.Message}"); }
         (Calendars, home, Trouble) = ([], null, null);
         Changed?.Invoke();
     }

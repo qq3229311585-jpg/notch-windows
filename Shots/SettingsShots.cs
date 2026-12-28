@@ -27,6 +27,7 @@ static class SettingsShots
         Shoot("9-选好了", chosen with { StartsWithSystem = null, HasNotch = true }, _ => { });
         Shoot("10-没网", chosen with { Trouble = SyncTrouble.Offline }, _ => { });
         Shoot("11-密码失效", chosen with { Trouble = SyncTrouble.BadPassword }, _ => { });
+        Shoot("13-要退出", chosen with { StartsWithSystem = true }, w => w.Unfold(leaving: true));
         Shoot("12-填了字", off, w => Type(w, "example@icloud.com", "abcd-efgh-ijkl-mnop"));
 
         void Shoot(string name, SettingsState state, Action<SettingsWindow> act)

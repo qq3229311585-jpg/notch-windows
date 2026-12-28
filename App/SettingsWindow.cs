@@ -27,7 +27,7 @@ public sealed class SettingsWindow : Window
     private readonly TextBox account = Input("完整的邮箱，带 @ 的"), password = Input("xxxx-xxxx-xxxx-xxxx", true),
         key = Input("sk- 开头的那一串", true);
     private SettingsState state = null!;
-    private bool isHelpOpen, isListOpen, isBusy, isKeyOpen;
+    private bool isHelpOpen, isListOpen, isBusy, isKeyOpen, isLeaving;
     private string? noAccount, noPassword, trouble;
 
     public event Action<string, string>? Connect;
@@ -143,9 +143,9 @@ public sealed class SettingsWindow : Window
     }
 
     /// 画图和自己试的时候用：点开帮助、下拉。
-    public void Unfold(bool help = false, bool list = false)
+    public void Unfold(bool help = false, bool list = false, bool leaving = false)
     {
-        (isHelpOpen, isListOpen) = (help, list);
+        (isHelpOpen, isListOpen, isLeaving) = (help, list, leaving);
         Build();
     }
 
@@ -186,8 +186,20 @@ public sealed class SettingsWindow : Window
         cards.Children.Add(Boxed("苹果日历", Calendar()));
         cards.Children.Add(Boxed("听懂说话", Hearing()));
         cards.Children.Add(Boxed("提醒", Options()));
-        cards.Children.Add(new Border { Padding = new Thickness(18, 0), Child = Row(Line(NotchApp.Version), Link("退出 Notch", () => Quit?.Invoke())) });
+        cards.Children.Add(new Border { Padding = new Thickness(18, 0), Child = Bottom() });
         typing?.Focus();
+    }
+
+    /// 退出要点两下，免得碰到了到点没人叫。第二下换了地方，连着点也不会退。
+    private Control Bottom()
+    {
+        if (!isLeaving) return Row(Line(NotchApp.Version), Link("退出 Notch", () => { isLeaving = true; Build(); }));
+        var pick = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 22,
+            Children = { Link("退出", () => Quit?.Invoke()), Link("先不退", () => { isLeaving = false; Build(); }) },
+        };
+        return Row(Line("退出后到点不会提醒", Look.White), pick);
     }
 
     private IEnumerable<Control> Calendar()

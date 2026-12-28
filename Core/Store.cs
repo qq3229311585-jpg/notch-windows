@@ -28,6 +28,9 @@ public static class Store
         // 先写到旁边再换过去，写一半断电也不会坏。
         var part = path + ".part";
         File.WriteAllText(part, JsonSerializer.Serialize(value, Options));
-        File.Move(part, path, true);
+        // 杀毒软件会正好在看这个文件，等一下就好。
+        for (var i = 0; ; i++)
+            try { File.Move(part, path, true); return; }
+            catch (Exception e) when (i < 5 && e is (IOException or UnauthorizedAccessException)) { Thread.Sleep(20); }
     }
 }
