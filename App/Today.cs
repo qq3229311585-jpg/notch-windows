@@ -27,7 +27,11 @@ public sealed class TodayPage : StackPanel, ITurnable
     private readonly string talkKey;
     private readonly Func<Event, DateTime, Action?> finish;
     private readonly Action<MediaCommand> send;
-    private readonly Dial dial = new(Days);
+    private readonly Dial dial = new(Days, isSingle: true);
+    /// body 自己在管高度的动画，左右偏放在它外面。
+    private readonly Panel mover = new();
+    /// 手停了以后，把拉偏的一点弹回去。
+    private readonly DispatcherTimer loosen = new() { Interval = TimeSpan.FromMilliseconds(130) };
     private readonly TextBlock title = Look.One("", 20, true);
     private readonly Border[] dots = new Border[Days];
     private readonly Gliding body = new();
@@ -73,7 +77,11 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
         Children.Add(new Panel { Height = 28, Children = { title, week } });
         body.Margin = new Thickness(-Bleed, 10, -Bleed, 0);
-        Children.Add(body);
+        mover.Children.Add(body);
+        mover.RenderTransform = Shift(0);
+        mover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(140), Easing = new CubicEaseOut() }];
+        loosen.Tick += (_, _) => { loosen.Stop(); mover.RenderTransform = Shift(0); };
+        Children.Add(mover);
         Children.Add(music);
         var viewed = 0;
         dial.Stepped += day =>
@@ -93,8 +101,16 @@ public sealed class TodayPage : StackPanel, ITurnable
         var now = Look.Clock;
         dial.Tick(now);
         dial.Feed(delta, now);
+        // 跟着手指偏一点，没滑够就弹回来，翻过去了也归位。
+        mover.RenderTransform = Shift(-Pulled * dial.Pull);
+        loosen.Stop();
+        loosen.Start();
         return true;
     }
+
+    private const double Pulled = 16;
+    private static Avalonia.Media.Transformation.TransformOperations Shift(double x) =>
+        Avalonia.Media.Transformation.TransformOperations.Parse(FormattableString.Invariant($"translateX({x:0.##}px)"));
 
     public MediaSession? Media
     {

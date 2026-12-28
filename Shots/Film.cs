@@ -51,12 +51,12 @@ static class Film
             Take(name, notch, 4.0, w => w.Open(list), script);
         }
 
-        // 一口气滑过三天。
+        // 一口气滑得很猛，也只翻一天。
         {
             var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
             var script = new List<(double, Action<NotchWindow>)>();
             for (var i = 0; i < 9; i++) script.Add((1.0 + i * 0.05, w => w.MouseWheel(new(180, 80), new(-0.29, 0))));
-            Take("换三天", new(179, 32), 2.4, w => w.Open(list), script);
+            Take("滑得很猛", new(179, 32), 2.4, w => w.Open(list), script);
         }
 
         // 勾掉一件以后清单怎么变高变矮：超过 6 件的、只有一件的。

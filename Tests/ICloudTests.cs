@@ -380,9 +380,8 @@ public class ICloudTests : IDisposable
         await Connect();
         await sync.ChooseAsync(FakeCloud.Home + "work/");
         Assert.Single(cloud.Files("work"));
-        Assert.Single(cloud.Files("home"));
+        Assert.Empty(cloud.Files("home"));
         Assert.Null(sync.Trouble);
-        // 旧日历里那份是我们自己写的，不能又提醒一遍。
         Assert.Single(agenda.Open(DateTime.Now));
     }
 
@@ -481,5 +480,31 @@ public class ICloudTests : IDisposable
         Assert.Empty(agenda.Day(now, now));
         Assert.Empty(agenda.Shelved);
         Assert.Equal(2, agenda.All.Count());
+    }
+
+    [Fact] public async Task 日历换过去又换回来不会多出一份()
+    {
+        await Connect();
+        agenda.Set([new("a", new Event("a", "取快递", Soon) { Kind = Kind.Todo })]);
+        foreach (var box in new[] { "home", "work", "home", "work", "home" }) await sync.ChooseAsync(FakeCloud.Home + box + "/");
+        Assert.Single(agenda.Open(DateTime.Now));
+        Assert.Single(cloud.Files("home"));
+        Assert.Empty(cloud.Files("work"));
+    }
+
+    [Fact] public async Task 换日历时旧的没拿成也不提醒两遍换回来还认得()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        // 手机上正好也动了，版本对不上，就留着不删。
+        cloud.Phone("home", cloud.Files("home").Keys.Single(), cloud.Files("home").Values.Single().Text);
+        await sync.ChooseAsync(FakeCloud.Home + "work/");
+        Assert.Single(cloud.Files("home"));
+        Assert.Single(agenda.Open(DateTime.Now));
+        await sync.ChooseAsync(FakeCloud.Home + "home/");
+        Assert.Single(cloud.Files("home"));
+        Assert.Empty(cloud.Files("work"));
+        Assert.Single(agenda.Open(DateTime.Now));
     }
 }

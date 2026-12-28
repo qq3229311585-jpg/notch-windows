@@ -1,7 +1,8 @@
 namespace Notch.Core;
 
 /// 两根手指左右滑，一格一格地跳。系统不说手指什么时候抬起，也分不清惯性，所以自己判断。
-public sealed class Dial(int count)
+/// isSingle：滑一次最多跳一格，用多大力都一样。
+public sealed class Dial(int count, bool isSingle = false)
 {
     /// 滑多远跳一格，跟 Mac 上 42 点一个手感。
     public const double Distance = 0.84;
@@ -12,6 +13,8 @@ public sealed class Dial(int count)
     private double moved, peak, previous;
     private int flat;
     private bool isWheel, isCoasting;
+    /// 这一次滑动已经跳过了。
+    private bool isSpent;
     /// 上一下是什么时候，不要的那些也算：用来分出新的一次滑动。
     private TimeSpan? last;
     /// 过了这个点还没动，就算松手。
@@ -33,7 +36,7 @@ public sealed class Dial(int count)
         if (last is not { } before || now - before > Gap)
         {
             isWheel = size >= 1 && size == Math.Floor(size);
-            isCoasting = false;
+            isCoasting = isSpent = false;
             (peak, previous, flat) = (0, 0, 0);
         }
         last = now;
@@ -44,16 +47,24 @@ public sealed class Dial(int count)
         if (isCoasting)
         {
             if (size <= was * 1.5) return;
-            isCoasting = false;
+            isCoasting = isSpent = false;
             (peak, flat) = (0, 0);
         }
         flat = size > was ? 0 : flat + 1;
         peak = Math.Max(peak, size);
         if (flat >= 3 && size < peak * 0.6) { isCoasting = true; return; }
+        if (isSpent) return;
 
         // 到头了又往回滑，马上跟手。
         if ((Index == 0 && moved < 0 && delta > 0) || (Index == count - 1 && moved > 0 && delta < 0)) moved = 0;
         moved += delta;
+        if (isSingle && Math.Abs(moved) >= Distance && Index + Math.Sign(moved) is var next && next >= 0 && next < count)
+        {
+            isSpent = true;
+            Move(next);
+            settleAt = now + Release;
+            return;
+        }
         while (moved >= Distance && Index < count - 1) { moved -= Distance; Stepped?.Invoke(++Index); }
         while (moved <= -Distance && Index > 0) { moved += Distance; Stepped?.Invoke(--Index); }
         // 到头了只留一点被拉住的感觉。
@@ -85,7 +96,9 @@ public sealed class Dial(int count)
     {
         moved = 0;
         index = Math.Clamp(index, 0, count - 1);
-        if (index != Index) Stepped?.Invoke(Index = index);
+        if (index == Index) return;
+        Index = index;
+        Stepped?.Invoke(index);
     }
 
     private void Settle()

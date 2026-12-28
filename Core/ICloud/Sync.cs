@@ -86,25 +86,43 @@ public sealed class CalendarSync(
         Changed?.Invoke();
     }
 
-    /// 选记到哪个日历。本机还没过去、这个日历里又没有的，都传上去。
-    public Task ChooseAsync(string path)
+    /// 选记到哪个日历。还没过去的搬过去：先从原来的日历里拿走，再传到新的，不然手机上就成两份了。
+    public async Task ChooseAsync(string path)
     {
         Halt();
+        var old = Chosen;
+        var left = new List<(string Href, string Etag)>();
         var open = agenda.Open(DateTime.Now).Select(e => e.Id).ToHashSet();
         foreach (var e in agenda.All.ToList())
         {
             if (e.IsReadOnly) { if (e.Calendar == path) agenda.Keep(e.Id, null); continue; }
             if (e.Href is not null && IsUnder(e.Href, path)) continue;
             agenda.Keep(e.Id, null);
-            // 手机上建的还在原来的日历里，抄过去手机上就成两份了。
+            // 手机上建的留在原来的日历里，不替用户搬。
             if (e.IsDeleted || e is { IsFromPhone: true, IsDirty: false, Href: not null }) continue;
+            if (!e.IsFromPhone && open.Contains(e.Id) && e is { Href: { } href, Etag: { } etag }) left.Add((href, etag));
             // 别的日历里已经有这个编号的，iCloud 不让再用，换一个。
             var id = e.Href is null ? e.Id : Guid.NewGuid().ToString("N");
             agenda.Keep(id, e with { Id = id, Href = null, Etag = null, IsDirty = open.Contains(e.Id), IsFromPhone = false });
         }
         agenda.Commit();
         save(settings() with { Calendar = path });
-        return RunAsync();
+        if (old is not null && old.Path != path) await LeaveAsync(old, left);
+        await RunAsync();
+    }
+
+    /// 从刚才选着的那个日历里，把自己传上去的拿走。没拿成就留在那，手机上改过的也留着。
+    private async Task LeaveAsync(DavCalendar calendar, IReadOnlyList<(string Href, string Etag)> mine)
+    {
+        if (settings().Account is not { } account || password() is not { } secret) return;
+        var token = stop.Token;
+        using var dav = new Dav(account, secret, handler) { Writable = calendar.Url };
+        try
+        {
+            foreach (var (href, etag) in mine.Where(m => IsUnder(m.Href, calendar.Path)))
+                await dav.DeleteAsync(new Uri(calendar.Url, href), etag, token);
+        }
+        catch (Exception e) when (e is SyncException or OperationCanceledException) { }
     }
 
     /// 新建「测试」并选上它。
@@ -226,7 +244,10 @@ public sealed class CalendarSync(
                 return;
             }
             var local = agenda.All.FirstOrDefault(e => !e.IsReadOnly && e.Href is not null && Plain(e.Href) == Plain(path))
-                ?? (agenda.Raw(item.Uid) is { IsReadOnly: false } same ? same : null);
+                ?? (agenda.Raw(item.Uid) is { IsReadOnly: false } same ? same : null)
+                // 换日历以前传过的，编号换了，还是那一件。
+                ?? (item is { IsOurs: true, Simple: { } was } ? agenda.All.FirstOrDefault(e => e is { IsReadOnly: false, IsDeleted: false, Href: null }
+                    && (e.Title, e.Start, e.Kind) == (was.Title, was.Start, was.Kind)) : null);
             if (local is { IsDirty: true })
             {
                 if (local.Href is null || Plain(local.Href) != Plain(path)) agenda.Keep(local.Id, local with { Href = path });
