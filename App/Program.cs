@@ -181,7 +181,6 @@ public sealed class NotchApp : Application
         queue.Update(agenda.Reminders(DateTime.Now).Concat(demos));
         if (!isPeeking) return;
         list?.Update();
-        player?.Update();
     }
 
     /// 放着东西先给播放器，不然是清单。
@@ -190,7 +189,7 @@ public sealed class NotchApp : Application
         if (media is not null && pill.HasPlayer(DateTimeOffset.Now))
         {
             list = null;
-            player = new PlayerPage(agenda, () => DateTime.Now, media, Finish, Send, to => _ = watcher.SeekAsync(to));
+            player = new PlayerPage(media, Send, to => _ = watcher.SeekAsync(to));
             player.ListWanted += ShowList;
             window.Open(player);
         }

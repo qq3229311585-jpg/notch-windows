@@ -13,40 +13,10 @@ public class PillTests
     private bool HasPlayer(double seconds) => pill.HasPlayer(Start.AddSeconds(seconds));
 
     [Fact]
-    public void Starting_to_play_shows_the_title_after_a_moment()
+    public void Starting_to_play_brings_it_out()
     {
         Assert.Equal(PillState.Hidden, At(0, null).State);
-        Assert.Equal((PillState.Playing, false), (At(1, Song()).State, At(1, Song()).ShowsTitle));
-        Assert.False(At(1.4, Song()).ShowsTitle);
-        Assert.True(At(1.6, Song()).ShowsTitle);
-        Assert.True(At(5.4, Song()).ShowsTitle);
-        Assert.False(At(5.6, Song()).ShowsTitle);
-    }
-
-    [Fact]
-    public void A_new_song_shows_its_title_again()
-    {
-        At(0, Song());
-        At(10, Song());
-        Assert.False(At(11, Song("稻香")).ShowsTitle);
-        Assert.True(At(11.6, Song("稻香")).ShowsTitle);
-        Assert.False(At(15.6, Song("稻香")).ShowsTitle);
-    }
-
-    [Fact]
-    public void Skipping_quickly_waits_for_the_last_one()
-    {
-        At(0, Song());
-        At(10, Song());
-        At(11, Song("一"));
-        At(11.3, Song("二"));
-        At(11.6, Song("三"));
-        Assert.False(At(12, Song("三")).ShowsTitle);
-        Assert.True(At(12.2, Song("三")).ShowsTitle);
-        // 正露着时再切：不缩回去，重新数四秒。
-        Assert.True(At(13, Song("四")).ShowsTitle);
-        Assert.True(At(16.9, Song("四")).ShowsTitle);
-        Assert.False(At(17.1, Song("四")).ShowsTitle);
+        Assert.Equal((PillState.Playing, "晴天"), (At(1, Song()).State, At(1, Song()).Session!.Title));
     }
 
     [Fact]
@@ -65,9 +35,7 @@ public class PillTests
     {
         At(0, Song());
         At(10, Song(isPlaying: false));
-        var back = At(15, Song());
-        Assert.Equal((PillState.Playing, false), (back.State, back.ShowsTitle));
-        Assert.False(At(16, Song()).ShowsTitle);
+        Assert.Equal(PillState.Playing, At(15, Song()).State);
     }
 
     [Fact]
@@ -109,7 +77,6 @@ public class PillTests
         pill.Dismiss();
         Assert.Equal(PillState.Hidden, At(1, Song(isPlaying: false)).State);
         Assert.Equal(PillState.Playing, At(4, Song()).State);
-        Assert.True(At(4.6, Song()).ShowsTitle);
     }
 
     [Fact]
@@ -121,7 +88,7 @@ public class PillTests
     }
 
     [Fact]
-    public void Fullscreen_hides_it_and_leaving_shows_no_title()
+    public void Fullscreen_hides_it_until_you_leave()
     {
         At(0, Song());
         At(10, Song());
@@ -129,9 +96,7 @@ public class PillTests
         Assert.Equal(PillState.Hidden, At(11, Song()).State);
         At(12, Song("稻香"));
         isFullscreen = false;
-        var back = At(13, Song("稻香"));
-        Assert.Equal((PillState.Playing, false), (back.State, back.ShowsTitle));
-        Assert.False(At(14, Song("稻香")).ShowsTitle);
+        Assert.Equal(PillState.Playing, At(13, Song("稻香")).State);
     }
 
     [Fact]

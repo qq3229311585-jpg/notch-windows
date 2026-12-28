@@ -8,6 +8,12 @@ using Notch.Core;
 
 namespace Notch;
 
+/// 比别的卡片宽、里面自己摆的页面。
+public interface IWide
+{
+    Size Card { get; }
+}
+
 /// 页面上那张封面。换页面时它是同一张，一路挪过去。
 public interface IHasCover
 {
@@ -25,9 +31,10 @@ public sealed class Flight : Moving
 
     public Flight() => IsHitTestVisible = false;
 
-    /// 一个封面现在在哪、多大。没摆在屏幕上就是 null。
+    /// 一个封面现在在哪、多大。没摆在屏幕上就是 null。横坐标从中线算，页面换了宽度也对得上。
     public (Point At, double Side, double Radius)? Where(Border cover) =>
-        cover.Bounds.Width > 0 && cover.TranslatePoint(default, this) is { } at ? (at, cover.Bounds.Width, cover.CornerRadius.TopLeft) : null;
+        cover.Bounds.Width > 0 && cover.TranslatePoint(default, this) is { } at
+            ? (at - new Point(Bounds.Width / 2, 0), cover.Bounds.Width, cover.CornerRadius.TopLeft) : null;
 
     public void Go((Point At, double Side, double Radius) start, Border old, Border target)
     {
@@ -89,7 +96,7 @@ public sealed class Flight : Moving
     {
         if (to is null) return;
         var r = Math.Clamp(radius.Value, 0, side.Value / 2);
-        c.DrawRectangle(brush, null, new Rect(x.Value, y.Value, side.Value, side.Value), r, r);
+        c.DrawRectangle(brush, null, new Rect(Bounds.Width / 2 + x.Value, y.Value, side.Value, side.Value), r, r);
     }
 }
 

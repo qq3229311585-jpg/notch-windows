@@ -216,7 +216,7 @@ public sealed class CheckTile : Moving
         c.DrawEllipse(Brushes.Black, null, center, 11, 11);
         if (time >= 0) { c.DrawEllipse(Look.Tint, new Pen(Look.Tint, 2), center, 8, 8); return; }
         c.DrawEllipse(null, new Pen(Faint, 2), center, 8, 8);
-        Ring.Draw(c, center, 8, remaining);
+        Ring.Draw(c, center, 8, remaining, Look.Tint);
     }
 }
 
@@ -577,16 +577,14 @@ public sealed class Handover : Moving
     }
 }
 
-/// 那块黑的本身。浮着时四个角都是圆的；贴着真刘海时上面是直的。宽、高、圆角、上边各挂一根弹簧。
+/// 那块黑的本身。上边直直地贴着屏幕顶，只有下面两个角是圆的。宽、高、圆角各挂一根弹簧。
 public sealed class Blob : Moving
 {
     /// 圆点交给卡片那一下长得慢一点，照定好的时间走，不用弹簧。
     public static readonly TimeSpan Handed = TimeSpan.FromSeconds(0.62);
-    /// 掉下来之前在上面多高。
-    public const double Above = 40;
     /// 弹的那一下会超出一点，四周多要这么几个像素。
     private const double Spare = 4;
-    private readonly Spring width = new(0), height = new(0), corner = new(16), top = new(0);
+    private readonly Spring width = new(0), height = new(0), corner = new(16);
     private Size from;
     private double fromCorner, time = 1;
     private bool wasMoving;
@@ -605,7 +603,7 @@ public sealed class Blob : Moving
     /// 停稳了。
     public event Action? Rested;
 
-    protected override bool IsMoving => time < 1 || !width.IsResting || !height.IsResting || !corner.IsResting || !top.IsResting;
+    protected override bool IsMoving => time < 1 || !width.IsResting || !height.IsResting || !corner.IsResting;
 
     protected override void Advance(double seconds)
     {
@@ -616,7 +614,6 @@ public sealed class Blob : Moving
             height.Step(seconds);
             corner.Step(seconds);
         }
-        top.Step(seconds);
         Stepped?.Invoke();
         if (IsMoving || !wasMoving) return;
         wasMoving = false;
@@ -646,8 +643,10 @@ public sealed class Blob : Moving
     public Size Now => new(Math.Max(0, width.Value), Math.Max(0, height.Value));
     /// 长成之后的大小。
     public Size Target => new(width.Target, height.Target);
-    /// 离该在的地方往上多少，0 到 -40。
-    public double Top => top.Value;
+    /// 长成之后的下圆角。
+    public double Radius => corner.Target;
+    /// 停稳了没有。
+    public bool IsSettled => !IsMoving;
 
     public Size Room
     {
@@ -689,22 +688,9 @@ public sealed class Blob : Moving
             corner.Aim(radius, duration, bounce);
         }
         moreWidth = moreHeight = 0;
+        // 收没的时候不能留着坠下来的那一块。
+        if (size.Height == 0) bump = 0;
         Start();
-    }
-
-    /// 掉下来（away 是收上去）。
-    public void Fall(bool away)
-    {
-        var (duration, bounce) = away ? (0.38, 0.0) : (0.45, 0.15);
-        top.Aim(away ? -Above : 0, duration, bounce);
-        Start();
-    }
-
-    /// 出场前先摆到上面。
-    public void Lift()
-    {
-        top.Snap(-Above);
-        Stepped?.Invoke();
     }
 
     private void Start()
@@ -746,7 +732,8 @@ public sealed class Blob : Moving
         var sag = time < 1 ? bump * (1 - Look.Ease(time)) : bump;
         var left = (room - across) / 2;
         var right = left + across;
-        var r = Math.Max(0, Math.Min(corner.Value, Math.Min(bottom, across) / 2));
+        // 上面是直角的话，下面的角可以一直圆到顶，刚长出来时才不发方。
+        var r = Math.Max(0, Math.Min(corner.Value, Math.Min(Flare > 0 ? bottom / 2 : bottom, across / 2)));
         var shape = new StreamGeometry();
         using var g = shape.Open();
         if (Flare > 0)
@@ -757,9 +744,8 @@ public sealed class Blob : Moving
         }
         else
         {
-            g.BeginFigure(new Point(left + r, 0), true);
-            g.LineTo(new Point(right - r, 0));
-            g.ArcTo(new Point(right, r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            g.BeginFigure(new Point(left, 0), true);
+            g.LineTo(new Point(right, 0));
         }
         g.LineTo(new Point(right, bottom - r));
         g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
@@ -779,11 +765,7 @@ public sealed class Blob : Moving
             g.LineTo(new Point(left, Flare));
             g.QuadraticBezierTo(new Point(left, 0), new Point(left - Flare, 0));
         }
-        else
-        {
-            g.LineTo(new Point(left, r));
-            g.ArcTo(new Point(left + r, 0), new Size(r, r), 0, false, SweepDirection.Clockwise);
-        }
+        else g.LineTo(new Point(left, 0));
         g.EndFigure(true);
         return shape;
     }

@@ -410,7 +410,7 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
             if (session is not { Duration.Ticks: > 0 } s) return;
             var at = s.Position + (s.IsPlaying ? DateTimeOffset.Now - s.At : default);
             var part = at / s.Duration;
-            Notch.Ring.Draw(c, new Point(Bounds.Width / 2, Bounds.Height / 2), 18, part);
+            Notch.Ring.Draw(c, new Point(Bounds.Width / 2, Bounds.Height / 2), 18, part, Look.Tint);
         }
     }
 }

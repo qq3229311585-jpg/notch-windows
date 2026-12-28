@@ -105,56 +105,52 @@ static class Film
             }, steps, Ask);
         }
 
-        Playing("药丸-开始放", 10, null, (_, play) =>
+        PlayerPage Player() => new(Sample.Song(), _ => { }, _ => { });
+        // 外表：开始放长出来、停上去变播放器、离开缩回去。
+        Playing("外表-放歌", 4.5, null, (_, play) =>
         [
-            (0.5, _ => play(Sample.Song())),
-            (6.0, _ => play(Sample.Song("稻香", "周杰伦"))),
+            (0.4, _ => play(Sample.Song())),
+            (1.6, w => w.Open(Player())),
+            (3.2, w => w.Retract()),
         ]);
+        // 没在放时提醒出来，再收走。
+        Take("外表-提醒收走", default, 2.4, w => { }, [
+            (0.3, w => w.Open(new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now))),
+            (1.5, w => w.Retract()),
+        ]);
+        // 缩到一半又回来。
+        Take("外表-缩一半又回来", default, 2.6, w => { }, [
+            (0.3, w => w.Open(Player())),
+            (1.2, w => w.Retract()),
+            (1.33, w => w.Open(Player())),
+        ]);
+        // 放歌时播放器往下滑换清单，再收回小块。
+        Playing("外表-换清单", 3.6, Sample.Song(), (window, _) =>
+        {
+            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
+            var page = Player();
+            page.ListWanted += () => window.Open(new TodayPage(day, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { }) { Media = Sample.Song() });
+            return [(0.4, w => w.Open(page)), (1.4, _ => page.Pull()), (2.6, w => w.Retract())];
+        });
+        // 没在放时按着说话又取消：黑块要收干净。
+        foreach (var (name, style) in new[] { ("外表-说话取消", Motion.Dot), ("外表-下坠取消", Motion.Drop) })
+            Take(name, default, 2.0, w => { }, [
+                (0.2, w => w.Open(Pages.Listening(out var voice, style))),
+                (1.2, w => w.Retract()),
+            ]);
+
         Playing("药丸-暂停收走", 11, Sample.Song(), (_, play) => [(1.5, _ => play(Sample.Song(isPlaying: false)))]);
         Playing("药丸-提醒", 6, Sample.Song(), (_, _) =>
         [
             (2.0, w => w.Open(new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now))),
             (4.0, w => w.Retract()),
         ]);
-        {
-            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
-            // 提醒药丸 → 鼠标进来长出刻度 → 离开缩回去 → 走完收走。走完要等二十秒。
+        // 提醒药丸 → 鼠标进来长出刻度 → 离开缩回去 → 走完收走。走完要等二十秒。
         {
             var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
             var window = default(NotchWindow);
             due.Fuse.Finished += () => window!.Retract();
             Take("提醒药丸", default, 23, w => (window = w).Open(due), [(1.5, _ => due.Turn(0.2, default, default))]);
-        }
-        Playing("药丸-播放器", 8, Sample.Song(), (window, _) =>
-            {
-                PlayerPage page = null!;
-                page = new PlayerPage(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
-                page.ListWanted += () => window.Open(new TodayPage(day, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { }) { Media = Sample.Song() });
-                return
-                [
-                    (1.0, w => w.MouseMove(new(w.Width / 2, 16))),
-                    (1.5, w => w.Open(page)),
-                    (3.0, w => w.MouseMove(page.Children[1].TranslatePoint(new(120, 8), w)!.Value)),
-                    (4.0, w =>
-                    {
-                        var at = page.Children[3].TranslatePoint(new(200, 18), w)!.Value;
-                        w.MouseDown(at, MouseButton.Left);
-                        w.MouseUp(at, MouseButton.Left);
-                    }),
-                    (6.0, w => w.Retract()),
-                ];
-            });
-        }
-        // 缩到一半鼠标又回来。
-        {
-            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
-            PlayerPage Page() => new(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
-            Playing("药丸-缩一半又回来", 4, Sample.Song(), (_, _) =>
-            [
-                (0.6, w => w.Open(Page())),
-                (2.0, w => w.Retract()),
-                (2.13, w => w.Open(Page())),
-            ]);
         }
         Playing("药丸-歌停了再收卡片", 5, Sample.Song(), (_, play) =>
         [
@@ -259,7 +255,7 @@ static class Film
             var (cards, pills) = (0, 0);
             floating.PillSwiped += () => pills++;
             floating.SwipedUp += () => { cards++; floating.Retract(); };
-            floating.Pill = new(PillState.Playing, false, Sample.Song());
+            floating.Pill = new(PillState.Playing, Sample.Song());
             floating.Open(Pages.Message("取快递"));
             void Scroll(double x, double y, int times)
             {
@@ -272,10 +268,9 @@ static class Film
             Scroll(0, -0.16, 6);
             Check("再滑一下收药丸", (cards, pills), (1, 1));
 
-            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
             foreach (var (name, y) in new[] { ("播放器滚轮往下到清单", -1.0), ("播放器两指下滑到清单", 0.2) })
             {
-                var page = new PlayerPage(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
+                var page = new PlayerPage(Sample.Song(), _ => { }, _ => { });
                 var lists = 0;
                 page.ListWanted += () => lists++;
                 floating.Open(page);
@@ -286,7 +281,7 @@ static class Film
                 Check(name, (sideways, lists, cards), (0, 1, 1));
             }
             floating.Retract();
-            floating.Pill = new(PillState.Playing, false, Sample.Song());
+            floating.Pill = new(PillState.Playing, Sample.Song());
             for (var i = 0; i < 20; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
             var opened = 0;
             floating.PillOpened += () => opened++;
@@ -340,7 +335,7 @@ static class Film
     /// 把窗口按它在屏幕上的位置贴到一张固定的桌面上，位置和大小跳没跳才看得出来。
     public static RenderTargetBitmap Desk(Window window)
     {
-        const int width = 440, height = 420;
+        const int width = 760, height = 420;
         var desk = new RenderTargetBitmap(new PixelSize(width, height));
         using var c = desk.CreateDrawingContext();
         c.FillRectangle(new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)), new Rect(0, 0, width, height));

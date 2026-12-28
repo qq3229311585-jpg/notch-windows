@@ -11,7 +11,7 @@ namespace Notch;
 public sealed record EventItem(Event Event, DateTime At, string Time, bool IsShelved);
 public sealed record EventEntry(EventItem Item, bool IsPast, bool IsNext);
 
-/// 清单里的一行：上面是三列，鼠标停上去在下面展开地点和备注。清单和播放器都用。
+/// 清单里的一行：上面是三列，鼠标停上去在下面展开地点和备注。
 /// finish 勾掉一件，返回怎么撤销；gone 某一行状态变了，页面要重摆，带名字的是那行收走了。
 public sealed class EventRows(Func<DateTime> clock, Func<Event, DateTime, Action?> finish, Action<(string, DateTime)?> changed)
 {

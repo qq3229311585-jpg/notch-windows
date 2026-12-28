@@ -29,25 +29,37 @@ static class Sample
         At("把这个月的报销单和发票一起交到三楼财务", 0, 21), At("睡觉", 0, 23),
     ];
 
-    public static MediaSession Song(string title = "晴天", string artist = "周杰伦", bool isPlaying = true, bool cover = true) =>
+    public static MediaSession Song(string title = "晴天", string artist = "周杰伦", bool isPlaying = true, bool cover = true, Art art = Art.Sunset) =>
         new("cloudmusic.exe", title, artist, isPlaying, TimeSpan.FromSeconds(83), TimeSpan.FromSeconds(245))
-        { Cover = cover ? Cover : null, CanSeek = true };
+        { Cover = cover ? Cover(art) : null, CanSeek = true };
 
     public static MediaSession Video(bool canSeek = true, int duration = 700, bool isPlaying = true) =>
         new("bilibili.exe", "一口气看完故宫六百年", "", isPlaying, TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(duration))
         { CanSeek = canSeek };
 
-    private static byte[]? cover;
+    /// 样例封面：傍晚的山、深蓝的夜、黑白的。
+    public enum Art { Sunset, Night, Mono }
 
-    private static byte[] Cover => cover ??= Draw();
+    private static readonly Dictionary<Art, byte[]> covers = [];
 
-    private static byte[] Draw()
+    private static byte[] Cover(Art art) => covers.TryGetValue(art, out var made) ? made : covers[art] = Draw(art);
+
+    private static byte[] Draw(Art art)
     {
-        using var image = new RenderTargetBitmap(new PixelSize(80, 80));
-        using (var c = image.CreateDrawingContext())
+        var (sky, sun, hill, near) = art switch
         {
-            c.FillRectangle(new SolidColorBrush(Color.FromRgb(90, 140, 190)), new Rect(0, 0, 80, 80));
-            c.DrawEllipse(Brushes.Khaki, null, new Point(52, 28), 14, 14);
+            Art.Night => ("#0E1A4A", "#6F86C9", "#0A1233", "#05091C"),
+            Art.Mono => ("#A8A8A8", "#F2F2F2", "#5A5A5A", "#222222"),
+            _ => ("#E9A06B", "#FBE3B4", "#B65A45", "#6B2F3A"),
+        };
+        using var image = new RenderTargetBitmap(new PixelSize(264, 264));
+        using (var c = image.CreateDrawingContext())
+        using (c.PushTransform(Matrix.CreateScale(2, 2)))
+        {
+            c.FillRectangle(Brush.Parse(sky), new Rect(0, 0, 132, 132));
+            c.DrawEllipse(Brush.Parse(sun), null, new Point(84, 54), 24, 24);
+            c.DrawGeometry(Brush.Parse(hill), null, Geometry.Parse("M0,92 Q34,70 66,88 T132,80 V132 H0 Z"));
+            c.DrawGeometry(Brush.Parse(near), null, Geometry.Parse("M0,112 Q40,94 78,110 T132,104 V132 H0 Z"));
         }
         var stream = new MemoryStream();
         image.Save(stream, new PngBitmapEncoderOptions());
