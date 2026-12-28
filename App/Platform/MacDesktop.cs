@@ -71,7 +71,7 @@ public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
     }
 
     public Microphone Microphone() => new MacMicrophone();
-    public ISpeaker Speaker { get; } = new Mute();
+    public ISpeaker Speaker { get; } = new MacSpeaker();
     public bool? StartsWithSystem { get => null; set { } }
     public event Action? TalkStarted;
     public event Action? TalkEnded;

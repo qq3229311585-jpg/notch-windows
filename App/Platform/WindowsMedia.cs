@@ -1,6 +1,7 @@
 using Notch.Core;
 using Windows.Media;
 using Windows.Media.Control;
+using Windows.Storage.Streams;
 
 namespace Notch.Platform;
 
@@ -11,6 +12,8 @@ public sealed class WindowsMedia : IMediaWatcher
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly List<GlobalSystemMediaTransportControlsSession> watched = [];
     private GlobalSystemMediaTransportControlsSessionManager? manager;
+    /// 每个软件上次读到的。同一首的封面不重读，给出去的也就是同一份。
+    private readonly Dictionary<string, MediaSession> lastRead = [];
 
     public event Action<MediaSession?>? Changed;
 
@@ -54,7 +57,7 @@ public sealed class WindowsMedia : IMediaWatcher
         finally { gate.Release(); }
     }
 
-    private static async Task<MediaSession?> ReadAsync(GlobalSystemMediaTransportControlsSession session)
+    private async Task<MediaSession?> ReadAsync(GlobalSystemMediaTransportControlsSession session)
     {
         try
         {
@@ -67,10 +70,44 @@ public sealed class WindowsMedia : IMediaWatcher
                 MediaPlaybackType.Video => MediaKind.Video,
                 _ => null,
             };
-            return new MediaSession(
-                session.SourceAppUserModelId, about.Title ?? "", about.Artist ?? "",
+            string app = session.SourceAppUserModelId, title = about.Title ?? "", artist = about.Artist ?? "";
+            var had = lastRead.GetValueOrDefault(app);
+            // 图常常比歌名晚到一步，还没有的下次变化再读。
+            var cover = (had?.Title, had?.Artist) == (title, artist) ? had?.Cover : null;
+            cover ??= await ReadCoverAsync(about.Thumbnail);
+            // 有的软件不填量的时间，拿到的是几百年前。
+            var now = DateTimeOffset.Now;
+            var at = line.LastUpdatedTime;
+            var isTimed = at > now.AddDays(-1) && at <= now.AddSeconds(5);
+            var made = new MediaSession(
+                app, title, artist,
                 info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
-                line.Position, line.EndTime - line.StartTime, hint);
+                line.Position, line.EndTime - line.StartTime, hint)
+            { Cover = cover, At = isTimed ? at : now };
+            // 没有时间时，别的都没变就沿用上次的，不然每读一次进度都跳回去。
+            if (!isTimed && had is not null && made with { At = had.At } == had) return had;
+            return lastRead[app] = made;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static async Task<byte[]?> ReadCoverAsync(IRandomAccessStreamReference? picture)
+    {
+        const int limit = 4 * 1024 * 1024;
+        if (picture is null) return null;
+        try
+        {
+            using var opened = await picture.OpenReadAsync();
+            using var stream = opened.AsStreamForRead();
+            var whole = new MemoryStream();
+            var part = new byte[81920];
+            int count;
+            while ((count = await stream.ReadAsync(part)) > 0)
+            {
+                if (whole.Length + count > limit) return null;
+                whole.Write(part, 0, count);
+            }
+            return whole.Length > 0 ? whole.ToArray() : null;
         }
         catch (Exception) { return null; }
     }
