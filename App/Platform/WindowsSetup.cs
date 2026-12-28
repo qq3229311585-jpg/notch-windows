@@ -18,13 +18,14 @@ public static class WindowsSetup
         try
         {
             var others = Others();
+            // 同一版也要看一眼：可能是专门把密钥放到旁边再来开的。
+            Directory.CreateDirectory(Home);
+            foreach (var folder in others.Select(o => Path.GetDirectoryName(o.Path)!).Concat(Before()).Prepend(Path.GetDirectoryName(me)!)) CarryKey(folder);
             // 同一版又双击了一次：固定的那份开着的话会自己跳出设置。
             var isSame = File.Exists(Target) && Same(me, Target);
             if (!isSame || others.Any(o => !string.Equals(o.Path, Target, StringComparison.OrdinalIgnoreCase)))
             {
                 Stop(others);
-                Directory.CreateDirectory(Home);
-                foreach (var folder in others.Select(o => Path.GetDirectoryName(o.Path)!).Concat(Before()).Prepend(Path.GetDirectoryName(me)!)) CarryKey(folder);
                 if (!isSame) Replace(me);
                 Remember();
             }
