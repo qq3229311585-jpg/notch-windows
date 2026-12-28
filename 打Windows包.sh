@@ -8,7 +8,10 @@ rm -rf out/Notch-Windows out/Notch-Windows.zip
 dotnet publish App -f net10.0-windows10.0.19041.0 -r win-x64 -c Release --self-contained \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/Notch-Windows
-[[ $1 == --没密钥 ]] || cp "$HOME/Library/Application Support/Notch/key.txt" out/Notch-Windows/key.txt
+# 两个查崩溃用的大文件，用不上。
+rm -f out/Notch-Windows/*.pdb
+# 只带密钥那一行。
+[[ $1 == --没密钥 ]] || grep -m1 -oE 'sk-[^[:space:]]+' "$HOME/Library/Application Support/Notch/key.txt" > out/Notch-Windows/key.txt
 python3 - <<'P'
 import os, zipfile
 root = 'out/Notch-Windows'
