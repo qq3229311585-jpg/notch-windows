@@ -1,0 +1,135 @@
+namespace Notch.Core;
+
+public enum Repeat { None, Daily, Weekdays, Weekly, Monthly }
+
+/// 过了那个点还要不要做：日程过了就过去了，提醒没做完就一直在。
+public enum Kind { Todo, Event }
+
+/// 一件事。时间都是这台电脑上的钟点。
+public sealed record Event(string Id, string Title, DateTime Start)
+{
+    public Kind Kind { get; init; }
+    /// 只说了大概时段。
+    public bool Approx { get; init; }
+    public string? Location { get; init; }
+    public string? Note { get; init; }
+    public Repeat Repeat { get; init; }
+    /// 提前几分钟弹。
+    public int RemindBefore { get; init; }
+    public bool IsDone { get; init; }
+    /// 重复的事，做完到哪一次了。
+    public DateTime? DoneUntil { get; init; }
+
+    /// 现在该管哪一次：到点还没做的那次，没有就是下一次。
+    public DateTime Current(DateTime now)
+    {
+        if (Repeat == Repeat.None) return Start;
+        DateTime? reached = null;
+        for (var i = 0; ; i++)
+        {
+            var at = Repeat switch
+            {
+                Repeat.Weekly => Start.AddDays(7 * i),
+                Repeat.Monthly => Start.AddMonths(i),
+                _ => Start.AddDays(i),
+            };
+            if (Repeat == Repeat.Weekdays && at.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+            if (at <= DoneUntil) continue;
+            if (at.AddMinutes(-RemindBefore) > now) return reached ?? at;
+            reached = at;
+        }
+    }
+
+    public Event Finish(DateTime now) => Repeat == Repeat.None ? this with { IsDone = true } : this with { DoneUntil = Current(now) };
+
+    /// 写给人看的时间，能一眼看出记得对不对。
+    public string When(DateTime now)
+    {
+        var time = $"{Start:HH:mm}";
+        var text = Repeat switch
+        {
+            Repeat.Daily => $"每天 {time}",
+            Repeat.Weekdays => $"工作日 {time}",
+            Repeat.Weekly => $"每周{Week(Start)} {time}",
+            Repeat.Monthly => $"每月 {Start.Day} 日 {time}",
+            _ => $"{Day(Start, now)} {time}",
+        };
+        if (Approx) text += " 左右";
+        return RemindBefore > 0 ? $"{text}，提前 {RemindBefore} 分钟提醒" : text;
+    }
+
+    internal static char Week(DateTime day) => "日一二三四五六"[(int)day.DayOfWeek];
+
+    private static string Day(DateTime day, DateTime now) => (day.Date - now.Date).Days switch
+    {
+        0 => "今天",
+        1 => "明天",
+        2 => "后天",
+        _ => $"{day.Month} 月 {day.Day} 日 周{Week(day)}",
+    };
+}
+
+/// 记下的所有事。先存在这台电脑上，接上 iCloud 以后从那边来。
+public sealed class Agenda
+{
+    /// 提醒错过了，几天之内还补弹。
+    private static readonly TimeSpan Late = TimeSpan.FromDays(3);
+    /// 日程开始这么久以后，就当过去了。
+    private static readonly TimeSpan Over = TimeSpan.FromHours(1);
+    /// 有地点就是要动身，提前几分钟叫一声。
+    private const int Travel = 10;
+    private readonly string path;
+    private readonly Dictionary<string, Event> events;
+
+    public Agenda(string path)
+    {
+        this.path = path;
+        events = (Store.Load<List<Event>>(path) ?? []).ToDictionary(e => e.Id);
+    }
+
+    public Event? Find(string id) => events.GetValueOrDefault(id);
+
+    /// 加、改、删都走这里，null 是删掉。返回原来的样子，再传进来就是撤销。
+    public IReadOnlyDictionary<string, Event?> Set(IEnumerable<KeyValuePair<string, Event?>> changes)
+    {
+        var before = new Dictionary<string, Event?>();
+        foreach (var (id, value) in changes)
+        {
+            before.TryAdd(id, events.GetValueOrDefault(id));
+            if (value is null) events.Remove(id); else events[id] = value;
+        }
+        try { Store.Save(path, events.Values.OrderBy(e => e.Start).ToList()); }
+        catch
+        {
+            foreach (var (id, value) in before) if (value is null) events.Remove(id); else events[id] = value;
+            throw;
+        }
+        return before;
+    }
+
+    /// 还没做、还没过去的，按时间排。
+    public IReadOnlyList<Event> Open(DateTime now) => [.. events.Values
+        .Where(e => !e.IsDone && now - e.Current(now) < (e.Kind == Kind.Event ? Over : Late))
+        .OrderBy(e => e.Current(now)).ThenBy(e => e.Id)];
+
+    public IEnumerable<Reminder> Reminders(DateTime now)
+    {
+        foreach (var e in Open(now))
+        {
+            var start = e.Current(now);
+            var note = string.Join("\n", new[] { e.Location, e.Note }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            Reminder At(string id, int before) => new(id, e.Title, start.AddMinutes(-before), note.Length > 0 ? note : null)
+            {
+                Start = start, Kind = e.Kind,
+            };
+            if (e.Kind == Kind.Todo) { yield return At(e.Id, e.RemindBefore); continue; }
+            // 日程到点弹；要动身的、说了提前的，前面再弹一次。
+            yield return At(e.Id, 0);
+            var early = e.RemindBefore > 0 ? e.RemindBefore : e.Location is null ? 0 : Travel;
+            if (early > 0 && start > now) yield return At(e.Id + Early, early);
+        }
+    }
+
+    /// 日程提前弹的那一次，编号后面带这个。
+    public const string Early = "@early";
+}

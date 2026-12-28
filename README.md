@@ -2,12 +2,20 @@
 
 同一份代码：Mac 上试功能，Windows 上正式用。
 
-- `Core`：提醒什么时候弹、两个选项、认播放软件。不碰界面，都有测试。
+- `Core`：提醒什么时候弹、记下的事、连千问（语音和 AI）、两个选项、认播放软件。不碰界面，都有测试。
+- `Core/Voice`：给 AI 的提示词和工具。改一个字都要用 `Try` 重新考。
 - `App`：弹窗。`App/Platform` 里是两个系统各写一份的部分。
+- `Try`：连网考 AI，考题在 `Try/考题.json`，用法写在 `Try.cs` 开头。
 - `Shots`：不开窗口，把每一步画成图。
 
-常用：`dotnet test Tests`，`zsh 试用.sh`。
+常用：`dotnet test Tests`，`zsh 做试用版.sh`（改了代码以后），`zsh 试用.sh`。
+
+语音是 `qwen3-asr-flash`，AI 是 `deepseek-v4.1-flash`，都在千问平台，一把密钥。密钥在 `Application Support/Notch/key.txt`（Windows 是 `%AppData%\Notch\key.txt`），菜单「填密钥」会打开它。
+
+日程和提醒的分法：过了那个点就过去了的是日程，没做还得补的是提醒；用户说了就听用户的。
 
 打 Windows 版：`dotnet publish App -f net10.0-windows10.0.19041.0 -r win-x64 -c Release --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/windows`
 
-还没接：语音、AI、iCloud 日历、提示音、开机自启。
+还没接：iCloud 日历（现在只记在本机 `events.json`）、提示音、开机自启。
+
+到 Windows 上要看：右 Ctrl 要按满 0.4 秒才开始录，头一个字会不会丢；麦克风没在 Windows 上跑过。

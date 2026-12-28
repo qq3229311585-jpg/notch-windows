@@ -33,6 +33,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     public string TalkKey => "右 Ctrl";
     public double TopInset => 0;
+    public Microphone Microphone() => new WindowsMicrophone();
     public event Action? TalkStarted;
     public event Action? TalkEnded;
     public event Action? TalkCancelled;

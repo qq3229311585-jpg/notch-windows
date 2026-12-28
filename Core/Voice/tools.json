@@ -1,0 +1,19 @@
+[
+ {"type":"function","function":{"name":"add_events","description":"新建一条或几条日程。每条都必须有明确的日期和时间。","parameters":{"type":"object","properties":{"events":{"type":"array","minItems":1,"items":{"type":"object","properties":{
+  "kind":{"type":"string","enum":["event","todo"],"description":"event 是日程，过了时间就过去了；todo 是提醒，没做完就一直在"},
+  "title":{"type":"string","description":"不超过 8 个汉字，动词开头，不含时间和括号"},
+  "start":{"type":"string","description":"开始时间，格式 YYYY-MM-DD HH:MM，24 小时制"},
+  "approx":{"type":"boolean","description":"用户只说了大概时段时为 true"},
+  "location":{"type":"string","description":"用户说了要去的地方才填"},
+  "note":{"type":"string","description":"其他细节，不超过 30 个字"},
+  "repeat":{"type":"string","enum":["none","daily","weekdays","weekly","monthly"],"description":"重复方式，start 填第一次的时间"},
+  "remind_before":{"type":"integer","description":"用户说了提前多少分钟提醒才填，单位分钟；start 仍填事情本身的时间"}},
+  "required":["kind","title","start"]}}},"required":["events"]}}},
+ {"type":"function","function":{"name":"update_event","description":"修改一条已有日程，只填要改的项。","parameters":{"type":"object","properties":{
+  "id":{"type":"string","description":"已有日程的编号"},"kind":{"type":"string","enum":["event","todo"],"description":"用户说要改成日程或提醒才填"},"title":{"type":"string"},
+  "start":{"type":"string","description":"新的开始时间，格式 YYYY-MM-DD HH:MM"},"location":{"type":"string"},"note":{"type":"string"}},"required":["id"]}}},
+ {"type":"function","function":{"name":"delete_event","description":"删除一条已有日程，用于取消、不去了。","parameters":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}},
+ {"type":"function","function":{"name":"complete_event","description":"把一条已有日程标为做完。","parameters":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}}},
+ {"type":"function","function":{"name":"ask_user","description":"缺时间，或分不清是哪条日程时，问用户一句。","parameters":{"type":"object","properties":{"question":{"type":"string","description":"一句短问题，不超过 20 个字"}},"required":["question"]}}},
+ {"type":"function","function":{"name":"no_action","description":"这句话跟记事无关，什么都不做。","parameters":{"type":"object","properties":{}}}}
+]

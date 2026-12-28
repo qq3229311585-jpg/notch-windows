@@ -1,6 +1,11 @@
 namespace Notch.Core;
 
-public sealed record Reminder(string Id, string Title, DateTimeOffset Due, string? Note = null);
+public sealed record Reminder(string Id, string Title, DateTimeOffset Due, string? Note = null)
+{
+    /// 事情本身几点。说了「提前二十分钟提醒」时，它比 Due 晚。
+    public DateTimeOffset Start { get; init; } = Due;
+    public Kind Kind { get; init; }
+}
 
 /// 弹出来那一刻，外面是什么情况。
 public readonly record struct Surroundings(bool IsFullscreen, bool IsAway);
@@ -12,7 +17,7 @@ public sealed class ReminderQueue(Settings settings)
     public static readonly TimeSpan Stay = TimeSpan.FromSeconds(20);
     /// 没人理，过多久再弹一次。
     public static readonly TimeSpan Again = TimeSpan.FromMinutes(10);
-    /// 一条最多自己弹几次。推迟是用户要的，不算在里面。
+    /// 一条提醒最多自己弹几次。推迟是用户要的，不算在里面。日程过了就过去了，只弹一次。
     public const int MaxShows = 2;
     /// 能推迟几分钟。
     public static readonly int[] SnoozeMinutes = [5, 10, 20];
@@ -54,7 +59,7 @@ public sealed class ReminderQueue(Settings settings)
         // 人不在就等回来；全屏听设置的。都只是晚点弹，不会漏掉。
         if (around.IsAway || (around.IsFullscreen && Settings.Fullscreen == FullscreenMode.Wait)) return null;
         var entry = entries.Values
-            .Where(e => !e.IsDone && e.Shows < MaxShows && e.Next <= now)
+            .Where(e => !e.IsDone && e.Shows < (e.Reminder.Kind == Kind.Event ? 1 : MaxShows) && e.Next <= now)
             .MinBy(e => (e.Next, e.Reminder.Id));
         if (entry is null) return null;
         entry.Shows++;

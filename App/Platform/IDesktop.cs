@@ -14,6 +14,7 @@ public interface IDesktop : IDisposable
     double TopInset { get; }
     /// 说话的键，写给人看的。
     string TalkKey { get; }
+    Microphone Microphone();
     event Action? TalkStarted;
     event Action? TalkEnded;
     event Action? TalkCancelled;

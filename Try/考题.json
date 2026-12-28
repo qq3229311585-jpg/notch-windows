@@ -1,0 +1,773 @@
+[
+ {
+  "no": 1,
+  "kind": "时间",
+  "say": "下午五点提醒我取快递",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-29 17:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 2,
+  "kind": "时间",
+  "say": "明天早上八点半去体检",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "体检",
+      "start": "2026-12-30 08:30",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 3,
+  "kind": "时间",
+  "say": "后天下午两点开家长会",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "家长会",
+      "start": "2026-12-31 14:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 4,
+  "kind": "时间",
+  "say": "下周三下午三点交材料",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "材料",
+      "start": "2027-01-06 15:00"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 5,
+  "kind": "时间",
+  "say": "周五上午十点看牙",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "牙",
+      "start": "2027-01-01 10:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 6,
+  "kind": "时间",
+  "say": "过半小时提醒我关火",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "火",
+      "start": "2026-12-29 14:50",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 7,
+  "kind": "时间",
+  "say": "两个小时后给客户回电话",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "电话",
+      "start": "2026-12-29 16:20"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 8,
+  "kind": "时间",
+  "say": "八点提醒我倒垃圾",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "垃圾",
+      "start": "2026-12-29 20:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 9,
+  "kind": "时间",
+  "say": "三点提醒我开会",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-29 15:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 10,
+  "kind": "时间",
+  "say": "明天三点去接孩子",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "孩子",
+      "start": "2026-12-30 15:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 11,
+  "kind": "时间",
+  "say": "一月五号上午九点半续签合同",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "合同",
+      "start": "2027-01-05 09:30"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 12,
+  "kind": "时间",
+  "say": "今天晚上十一点四十五关电脑",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "电脑",
+      "start": "2026-12-29 23:45",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 13,
+  "kind": "大概时段",
+  "say": "明天晚上给妈打电话",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "电话",
+      "start": "2026-12-30 20:00",
+      "approx": true,
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 14,
+  "kind": "大概时段",
+  "say": "下周三下午去银行",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "银行",
+      "start": "2027-01-06 15:00",
+      "approx": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 15,
+  "kind": "大概时段",
+  "say": "后天中午跟小李吃饭",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "饭",
+      "start": "2026-12-31 12:00",
+      "approx": true,
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 16,
+  "kind": "啰嗦改口",
+  "say": "提醒我三点，不对，四点取快递",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-29 16:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 17,
+  "kind": "啰嗦改口",
+  "say": "那个，嗯，就是明天吧，明天上午十点，那个要去拿一下检查报告",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "报告",
+      "start": "2026-12-30 10:00"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 18,
+  "kind": "啰嗦改口",
+  "say": "后天九点开会，哦不是后天，是明天上午九点",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-30 09:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 19,
+  "kind": "啰嗦改口",
+  "say": "哎对了差点忘了今天下午六点之前得把房租交了你六点提醒我",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "房租",
+      "start": "2026-12-29 18:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 20,
+  "kind": "错字",
+  "say": "提醒我明天下午三点取快第",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-30 15:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 21,
+  "kind": "错字",
+  "say": "明天上午十点交水电肥",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "水电费",
+      "start": "2026-12-30 10:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 22,
+  "kind": "几件事",
+  "say": "五点取快递，晚上八点给妈打电话",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-29 17:00",
+      "kind": "todo"
+     },
+     {
+      "has": "电话",
+      "start": "2026-12-29 20:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 23,
+  "kind": "几件事",
+  "say": "明天九点开会，十一点见客户，下午四点交周报",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-30 09:00",
+      "kind": "event"
+     },
+     {
+      "has": "客户",
+      "start": "2026-12-30 11:00",
+      "kind": "event"
+     },
+     {
+      "has": "周报",
+      "start": "2026-12-30 16:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 24,
+  "kind": "几件事",
+  "say": "五点取快递，还有提醒我交材料",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-29 17:00",
+      "kind": "todo"
+     }
+    ]
+   },
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 25,
+  "kind": "细节",
+  "say": "明天下午三点去菜鸟驿站取快递",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-30 15:00",
+      "location": "菜鸟",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 26,
+  "kind": "细节",
+  "say": "每周一上午九点开例会",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "例会",
+      "start": "2027-01-04 09:00",
+      "repeat": "weekly",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 27,
+  "kind": "细节",
+  "say": "每天晚上十点提醒我吃药",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "药",
+      "start": "2026-12-29 22:00",
+      "repeat": "daily",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 28,
+  "kind": "细节",
+  "say": "明天下午两点面试，提前二十分钟提醒我",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "面试",
+      "start": "2026-12-30 14:00",
+      "remind_before": 20,
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 29,
+  "kind": "缺信息",
+  "say": "提醒我交材料",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 30,
+  "kind": "缺信息",
+  "say": "明天提醒我买牛奶",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 31,
+  "kind": "缺信息",
+  "say": "今天上午九点提醒我开会",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 32,
+  "kind": "改和删",
+  "say": "把取包裹改到六点",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e1",
+    "start": "2026-12-29 18:00"
+   }
+  ]
+ },
+ {
+  "no": 33,
+  "kind": "改和删",
+  "say": "看牙医推迟一个小时",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e2",
+    "start": "2026-12-30 11:00"
+   }
+  ]
+ },
+ {
+  "no": 34,
+  "kind": "改和删",
+  "say": "看牙医不去了，帮我取消",
+  "expect": [
+   {
+    "tool": "delete_event",
+    "id": "e2"
+   }
+  ]
+ },
+ {
+  "no": 35,
+  "kind": "改和删",
+  "say": "包裹已经取完了",
+  "expect": [
+   {
+    "tool": "complete_event",
+    "id": "e1"
+   }
+  ]
+ },
+ {
+  "no": 36,
+  "kind": "改和删",
+  "say": "把开会改到四点",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 37,
+  "kind": "改和删",
+  "say": "把游泳课取消",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 38,
+  "kind": "无关的话",
+  "say": "今天天气怎么样",
+  "expect": [
+   {
+    "tool": "no_action"
+   }
+  ]
+ },
+ {
+  "no": 39,
+  "kind": "无关的话",
+  "say": "喂，听得见吗，喂喂",
+  "expect": [
+   {
+    "tool": "no_action"
+   }
+  ]
+ },
+ {
+  "no": 40,
+  "kind": "无关的话",
+  "say": "我觉得这个电影还挺好看的",
+  "expect": [
+   {
+    "tool": "no_action"
+   }
+  ]
+ },
+ {
+  "no": 41,
+  "kind": "日程还是提醒",
+  "say": "记个日程，明天下午三点取快递",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "快递",
+      "start": "2026-12-30 15:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 42,
+  "kind": "日程还是提醒",
+  "say": "给我提个醒，明天上午十点开会",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-30 10:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 43,
+  "kind": "日程还是提醒",
+  "say": "后天下午四点上瑜伽课",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "瑜伽",
+      "start": "2026-12-31 16:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 44,
+  "kind": "日程还是提醒",
+  "say": "明天下午五点还小王两百块钱",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "钱",
+      "start": "2026-12-30 17:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 45,
+  "kind": "日程还是提醒",
+  "say": "周五晚上七点跟同学聚餐",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "聚餐",
+      "start": "2027-01-01 19:00",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 46,
+  "kind": "日程还是提醒",
+  "say": "帮我加个待办，下周一上午九点交房租",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "房租",
+      "start": "2027-01-04 09:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 47,
+  "kind": "日程还是提醒",
+  "say": "后天早上八点去火车站接我妈",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "妈",
+      "start": "2026-12-31 08:00",
+      "kind": "event",
+      "location": "火车站"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 48,
+  "kind": "日程还是提醒",
+  "say": "明天中午十二点拿一下干洗的衣服",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "衣服",
+      "start": "2026-12-30 12:00",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 49,
+  "kind": "日程还是提醒",
+  "say": "把取包裹改成日程",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e1",
+    "kind": "event"
+   }
+  ]
+ }
+]

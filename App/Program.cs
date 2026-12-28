@@ -37,9 +37,19 @@ public sealed class NotchApp : Application
     private MediaSession? media;
     private DuePage? due;
     private DispatcherTimer? leaving;
-    private bool isPeeking, isListening;
+    private bool isPeeking, isListening, isReady;
     private DateTime? pointedSince, leftSince;
-    private int demos;
+    /// 正在听懂的这一句。又按一次就作废，不会两句都记上。
+    private CancellationTokenSource thinking = new();
+    private Agenda agenda = null!;
+    // 每次说话都重新读，填好密钥不用重开。
+    private Cloud? cloud;
+    private Microphone microphone = null!;
+    private Wave? wave;
+    /// 刚反问过，下一句就是回答。
+    private Plan? asked;
+    private DateTime lastSync, talkedAt;
+    private readonly List<Reminder> demos = [];
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -51,10 +61,14 @@ public sealed class NotchApp : Application
 #else
         desktop = new MacDesktop();
 #endif
+        agenda = new Agenda(Path.Combine(Store.Folder, "events.json"));
+        // 自己试的时候：--hear a.wav b.wav，拿现成的录音当说话。
+        var files = life.Args?.SkipWhile(a => a != "--hear").Skip(1).ToList() ?? [];
+        microphone = files.Count > 0 ? new FakeMicrophone(files) : desktop.Microphone();
         window = new NotchWindow(desktop) { StaysVisible = settings.Rest == RestMode.Visible };
         desktop.TalkStarted += Listen;
-        desktop.TalkEnded += () => Heard();
-        desktop.TalkCancelled += () => { if (isListening) { isListening = false; window.Close(); } };
+        desktop.TalkEnded += () => _ = HeardAsync();
+        desktop.TalkCancelled += () => _ = CancelAsync();
         if (player is not null)
         {
             player.Changed += now => Dispatcher.UIThread.Post(() => { media = now; if (isPeeking) Peek(); });
@@ -64,14 +78,24 @@ public sealed class NotchApp : Application
         var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         clock.Tick += (_, _) => Beat();
         clock.Start();
-        life.Exit += (_, _) => { player?.Dispose(); desktop.Dispose(); };
+        life.Exit += (_, _) => { player?.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
         if (life.Args?.Contains("--demo") == true) Demo();
+        if (Cloud.FindKey(Cloud.KeyFile) is null) OpenKeyFile();
+        if (files.Count > 0) _ = RehearseAsync(files.Count);
         base.OnFrameworkInitializationCompleted();
     }
 
     private void Beat()
     {
         var isPointed = window.IsPointed(desktop.Cursor);
+        // 重复的事要自己翻到下一次。
+        if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
+        if (isListening)
+        {
+            if (microphone.IsLive && !isReady) { isReady = true; window.Open(Pages.Listening(null, out wave)); }
+            if (wave is not null) wave.Level = microphone.Level;
+            if (DateTime.Now - talkedAt > Longest) _ = HeardAsync();
+        }
         if (due is not null && due.Fuse.IsHeld != isPointed && leaving is null) due.Fuse.IsHeld = isPointed;
         if (!window.IsOpen && leaving is null)
         {
@@ -88,47 +112,242 @@ public sealed class NotchApp : Application
         }
     }
 
-    private void Peek() => window.Open(Pages.Today(queue.Pending, media, command => _ = player?.SendAsync(command)));
+    private void Sync()
+    {
+        lastSync = DateTime.UtcNow;
+        queue.Update(agenda.Reminders(DateTime.Now).Concat(demos));
+    }
+
+    private void Peek()
+    {
+        var now = DateTime.Now;
+        var today = agenda.Open(now).Select(e => (At: e.Current(now), e.Title)).Where(e => e.At.Date <= now.Date)
+            .Select(e => (e.At.Date == now.Date ? $"{e.At:HH:mm}" : "之前的", e.Title)).ToList();
+        window.Open(Pages.Today(today, media, command => _ = player?.SendAsync(command)));
+    }
 
     private void ShowDue(Reminder reminder)
     {
         isPeeking = false;
         due = new DuePage(reminder, DateTimeOffset.Now);
-        due.Completed += () => { queue.Complete(); LeaveAfter(1.6); };
+        due.Completed += () =>
+        {
+            queue.Complete();
+            demos.RemoveAll(d => d.Id == reminder.Id);
+            if (agenda.Find(reminder.Id) is { } e) Save([new(e.Id, e.Finish(DateTime.Now))]);
+            LeaveAfter(1.6);
+        };
+        due.Dismissed += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Close(); };
         due.Snoozed += minutes => { queue.Snooze(DateTimeOffset.Now, minutes); LeaveAfter(1.4); };
         due.Fuse.Finished += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Close(); };
         window.Open(due);
     }
 
-    private void LeaveAfter(double seconds)
+    /// waits：鼠标还停在上面就先不收，等人看完、点完。
+    private void LeaveAfter(double seconds, bool waits = false)
     {
         leaving?.Stop();
         leaving = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds) };
-        leaving.Tick += (_, _) => { leaving?.Stop(); leaving = null; due = null; isListening = false; window.Close(); };
+        leaving.Tick += (_, _) =>
+        {
+            if (waits && window.IsPointed(desktop.Cursor)) { leaving!.Interval = TimeSpan.FromSeconds(1); return; }
+            leaving?.Stop();
+            leaving = null;
+            due = null;
+            asked = null;
+            window.Close();
+        };
         leaving.Start();
     }
+
+    /// 按得比这短，是碰了一下。
+    private static readonly TimeSpan Shortest = TimeSpan.FromMilliseconds(400);
+    /// 一句话最长说这么久，忘了松手也不会一直录。
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(60);
 
     private void Listen()
     {
         // 正弹着提醒时先不打断它。
-        if (due is not null) return;
+        if (due is not null || isListening) return;
+        thinking.Cancel();
+        thinking = new();
         leaving?.Stop();
         leaving = null;
         isPeeking = false;
         isListening = true;
-        window.Open(Pages.Listening(null, out _));
+        isReady = false;
+        talkedAt = DateTime.Now;
+        // 麦克风真的开了才写「在听」，免得头一个字说早了。
+        window.Open(Pages.Listening("…", out wave));
+        wave.Level = 0;
+        if (Cloud.FindKey(Cloud.KeyFile) is not { } key)
+        {
+            isListening = false;
+            Tell("还没填密钥", "在菜单里点「填密钥」");
+            return;
+        }
+        if (cloud?.Key != key) { cloud?.Dispose(); cloud = new Cloud(key); }
+        _ = cloud.WarmAsync();
+        _ = StartAsync();
+
+        async Task StartAsync()
+        {
+            try { await microphone.StartAsync(); }
+            catch (IOException e)
+            {
+                Console.Error.WriteLine(e.Message);
+                isListening = false;
+                Tell("麦克风打不开", "看看有没有插好，或者被别的软件占着");
+            }
+        }
     }
 
-    /// 语音和 AI 接在这里。
-    private void Heard()
+    private async Task CancelAsync()
     {
         if (!isListening) return;
-        window.Open(Pages.Message("快捷键好用", "语音和 AI 还没接上"));
-        LeaveAfter(1.8);
+        isListening = false;
+        asked = null;
+        window.Close();
+        await microphone.StopAsync();
+    }
+
+    private async Task HeardAsync()
+    {
+        if (!isListening) return;
+        isListening = false;
+        var now = DateTime.Now;
+        var stop = thinking.Token;
+        if (wave is not null) wave.Level = 0.12;
+        byte[] pcm;
+        try { pcm = await microphone.StopAsync(); }
+        catch (IOException) { return; } // 没打开的事上面已经说过了
+        if (stop.IsCancellationRequested) return;
+        if (now - talkedAt < Shortest) { Tell("按住别松", "说完再松手"); return; }
+        if (Sound.IsDead(pcm)) { Tell("收不到声音", "在系统设置里允许 Notch 用麦克风，再说一次"); return; }
+        if (Sound.IsQuiet(pcm)) { Tell("没听到说话", "离近一点再说一次"); return; }
+        await UnderstandAsync(pcm, null, now, stop);
+    }
+
+    /// heard 是已经转好的字，重试时不用再转一遍。
+    private async Task UnderstandAsync(byte[] pcm, string? heard, DateTime now, CancellationToken stop)
+    {
+        if (cloud is null) return;
+        try
+        {
+            if (heard is null)
+            {
+                heard = await cloud.TranscribeAsync(Sound.Wav(pcm), stop);
+                stop.ThrowIfCancellationRequested();
+                if (heard.Length == 0) { Tell("没听清", "再说一次"); return; }
+            }
+            window.Open(Pages.Listening(heard, out var calm));
+            calm.Level = 0.12;
+            var plan = await new Assistant(cloud).HearAsync(heard, now, agenda.Open(now), asked, stop);
+            // 等的时候又按了一次，这句就不算了。
+            stop.ThrowIfCancellationRequested();
+            Act(plan, heard);
+        }
+        catch (OperationCanceledException) { }
+        catch (CloudException e)
+        {
+            if (stop.IsCancellationRequested) return;
+            var (title, detail) = e.Trouble switch
+            {
+                Trouble.BadKey => ("密钥不能用", "在菜单里点「填密钥」，看看是不是贴错了"),
+                Trouble.NoMoney => ("千问账户没钱了", "充值以后再试"),
+                Trouble.Offline => ("没连上网", "刚才那句还留着"),
+                Trouble.Slow => ("等太久了", "刚才那句还留着"),
+                Trouble.Busy => ("那边太忙了", "过几秒再试"),
+                _ => ("出了点问题", "刚才那句还留着"),
+            };
+            var again = heard;
+            window.Open(Pages.Message(title, detail, ("再试", () =>
+            {
+                leaving?.Stop();
+                leaving = null;
+                window.Open(Pages.Listening(again ?? "…", out var calm));
+                calm.Level = 0.12;
+                _ = UnderstandAsync(pcm, again, now, stop);
+            })));
+            LeaveAfter(12, waits: true);
+        }
+    }
+
+    private void Act(Plan plan, string heard)
+    {
+        var now = DateTime.Now;
+        asked = plan.Question is null ? null : plan;
+        // 新记的、做完的直接算数，留几秒能撤销。
+        var changes = plan.Added.Select(e => new KeyValuePair<string, Event?>(e.Id, e))
+            .Concat(plan.Finished.Select(e => new KeyValuePair<string, Event?>(e.Id, e.Finish(now)))).ToList();
+        IReadOnlyDictionary<string, Event?>? before = null;
+        if (changes.Count > 0 && (before = Save(changes)) is null) return;
+
+        if (plan.Changes.Count > 0)
+            Show(Pages.Confirm(plan.Changes, now, () =>
+            {
+                if (Save(plan.Changes.Select(c => new KeyValuePair<string, Event?>(c.Before.Id, c.After))) is null) return;
+                Next(plan.Changes.All(c => c.After is null) ? "取消了" : "改好了");
+            }, () => Next("没动")), 20);
+        else Rest();
+
+        // 改完以后，同一句里新记的、要问的接着说。
+        void Next(string done) { if (before is null && plan.Question is null) Tell(done); else Rest(); }
+        void Rest()
+        {
+            if (before is not null)
+                Show(Pages.Saved(plan.Added, plan.Finished, plan.Question, now, () => { asked = null; if (Save(before) is not null) Tell("撤销了"); }),
+                    plan.Question is null ? 6 : 20);
+            else if (plan.Question is { } question) Show(Pages.Message(question, $"按住 {desktop.TalkKey} 接着说"), 20);
+            else Tell("没听出要记什么", heard);
+        }
+    }
+
+    private void Show(Control page, double seconds)
+    {
+        window.Open(page);
+        LeaveAfter(seconds, waits: true);
+    }
+
+    private void Tell(string title, string? detail = null) => Show(Pages.Message(title, detail), detail is null ? 1.4 : 3);
+
+    /// 没存上就是 null，已经告诉过用户了。
+    private IReadOnlyDictionary<string, Event?>? Save(IEnumerable<KeyValuePair<string, Event?>> changes)
+    {
+        try
+        {
+            var before = agenda.Set(changes);
+            Sync();
+            return before;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"没存上：{e.Message}");
+            asked = null;
+            Tell("没存上", "看看硬盘是不是满了");
+            return null;
+        }
+    }
+
+    /// 按顺序把录音当成一句句说的话。
+    private async Task RehearseAsync(int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            await Task.Delay(1500);
+            Listen();
+            await Task.Delay(1200);
+            await HeardAsync();
+            await Task.Delay(1500);
+        }
     }
 
     /// 弹一条假的，不碰日历。
-    private void Demo() => queue.Add(new Reminder($"demo-{++demos}", "取快递", DateTimeOffset.Now.AddSeconds(2), "菜鸟驿站"));
+    private void Demo()
+    {
+        demos.Add(new Reminder($"demo-{DateTime.UtcNow.Ticks}", "取快递", DateTimeOffset.Now.AddSeconds(2), "菜鸟驿站"));
+        Sync();
+    }
 
     private void Change(Settings next)
     {
@@ -159,12 +378,31 @@ public sealed class NotchApp : Application
             Option("全屏时照样弹", () => settings.Fullscreen == FullscreenMode.Show, () => Change(settings with
                 { Fullscreen = settings.Fullscreen == FullscreenMode.Show ? FullscreenMode.Wait : FullscreenMode.Show })),
             new NativeMenuItemSeparator(),
+            Item("填密钥", OpenKeyFile),
             Item("弹一条假的看看", Demo),
             new NativeMenuItem($"按住 {desktop.TalkKey} 说话") { IsEnabled = false },
             new NativeMenuItemSeparator(),
             Item("退出", () => life.Shutdown()),
         };
         TrayIcon.SetIcons(this, [new TrayIcon { Icon = Mark(), ToolTipText = "Notch", Menu = menu }]);
+    }
+
+    private static void OpenKeyFile()
+    {
+        try
+        {
+            if (!File.Exists(Cloud.KeyFile))
+            {
+                Directory.CreateDirectory(Store.Folder);
+                File.WriteAllText(Cloud.KeyFile, "把千问的密钥贴在下面一行，保存就行。只留在这台电脑上，不要发给别人。\n\n");
+                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Cloud.KeyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Cloud.KeyFile) { UseShellExecute = true });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Console.Error.WriteLine($"密钥文件打不开：{e.Message}");
+        }
     }
 
     /// 一小块刘海，当图标。

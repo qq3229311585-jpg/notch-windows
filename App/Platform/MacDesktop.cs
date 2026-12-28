@@ -34,6 +34,7 @@ public sealed unsafe partial class MacDesktop : IDesktop
 
     public string TalkKey => "Option + Z";
     public double TopInset => 32;
+    public Microphone Microphone() => new MacMicrophone();
     public event Action? TalkStarted;
     public event Action? TalkEnded;
     // Mac 上只是试用，没接 Esc 取消。

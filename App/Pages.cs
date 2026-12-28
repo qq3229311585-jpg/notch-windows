@@ -24,8 +24,49 @@ public static class Pages
         return Look.Row(wave, Look.Text(heard ?? "在听", color: heard is null ? Look.Dim : null));
     }
 
+    /// 记好了什么，几秒内能撤销。还缺的那句问在下面。
+    public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action undo)
+    {
+        var words = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
+        void Add(string title, string detail) => words.Children.Add(new StackPanel
+        {
+            Spacing = 3, Children = { Look.Text(title, bold: true), Look.Text(detail, 12.5, color: Look.Dim) },
+        });
+        foreach (var e in added)
+        {
+            var detail = $"{(e.Kind == Kind.Event ? "日程" : "提醒")} · {e.When(now)}";
+            foreach (var more in new[] { e.Location, e.Note }) if (more is not null) detail += "\n" + more;
+            Add(e.Title, detail);
+        }
+        foreach (var e in finished) Add(e.Title, "做完了");
+        if (question is not null) words.Children.Add(Look.Text(question, color: Look.Tint));
+        return Look.Row(null, words, Look.Link("撤销", undo));
+    }
+
+    /// 改和删先问一声，不点就不动。
+    public static Control Confirm(IReadOnlyList<Change> changes, DateTime now, Action yes, Action no)
+    {
+        var stack = new StackPanel { Spacing = 9 };
+        foreach (var (before, after) in changes)
+        {
+            var words = new StackPanel { Spacing = 3 };
+            words.Children.Add(Look.Text(after is null ? $"取消「{before.Title}」？" : $"改成「{after.Title}」{Tell(after, now)}？", bold: true));
+            words.Children.Add(Look.Text(after is null ? Tell(before, now) : $"原来是「{before.Title}」{Tell(before, now)}", 12.5, color: Look.Dim));
+            stack.Children.Add(words);
+        }
+        stack.Children.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(-7, 0, 0, -4),
+            Children = { Look.Link(changes.All(c => c.After is null) ? "取消它" : "改", yes), Look.Link("不动", no) },
+        });
+        return stack;
+
+        static string Tell(Event e, DateTime now) =>
+            string.Join("，", new[] { (e.Kind == Kind.Event ? "日程 " : "提醒 ") + e.When(now), e.Location, e.Note }.Where(s => s is not null));
+    }
+
     /// 今天还有什么，正在放什么。
-    public static Control Today(IReadOnlyList<Reminder> pending, MediaSession? media, Action<MediaCommand> send)
+    public static Control Today(IReadOnlyList<(string When, string Title)> pending, MediaSession? media, Action<MediaCommand> send)
     {
         var stack = new StackPanel { Spacing = 9 };
         if (media is not null)
@@ -39,15 +80,15 @@ public static class Pages
             words.Children.Add(Look.Text((media.Kind == MediaKind.Music ? "音乐 · " : "视频 · ") + from, 12, color: Look.Dim));
             stack.Children.Add(Look.Row(null, words, Look.Link(media.IsPlaying ? "暂停" : "播放", () => send(MediaCommand.PlayPause))));
         }
-        foreach (var r in pending.Take(4))
-            stack.Children.Add(Look.Row(Look.Text(r.Due.LocalDateTime.ToString("HH:mm"), 13, color: Look.Dim), Look.Text(r.Title, 13.5)));
+        foreach (var (when, title) in pending.Take(4))
+            stack.Children.Add(Look.Row(Look.Text(when, 13, color: Look.Dim), Look.Text(title, 13.5)));
         if (pending.Count > 4) stack.Children.Add(Look.Text($"还有 {pending.Count - 4} 件", 12, color: Look.Dim));
         if (stack.Children.Count == 0) stack.Children.Add(Look.Text("今天没有安排", color: Look.Dim));
         return stack;
     }
 }
 
-/// 到点弹出的那一条：圆圈、名字、慢慢收完的线、推迟几分钟。
+/// 到点弹出的那一条。提醒有圆圈，能勾掉、能推迟；日程是一道竖杠，看过就行，点一下收走。
 public sealed class DuePage : StackPanel
 {
     private readonly CheckTile tile = new();
@@ -58,21 +99,32 @@ public sealed class DuePage : StackPanel
     public FuseLine Fuse { get; } = new(ReminderQueue.Stay);
     public event Action? Completed;
     public event Action<int>? Snoozed;
+    public event Action? Dismissed;
 
     public DuePage(Reminder reminder, DateTimeOffset now)
     {
         name = new StrikeText(reminder.Title);
-        var late = (int)(now - reminder.Due).TotalMinutes;
-        if (late >= 1) time.Text = late < 60 ? $"{late} 分钟前" : $"{late / 60} 小时前";
-        Children.Add(Look.Row(tile, name, time));
-        Fuse.Margin = new Thickness(53, 9, 0, 0);
+        var isEvent = reminder.Kind == Kind.Event;
+        // 还没到的往上取整，早到的几秒不算少一分钟。
+        var late = (int)Math.Floor((now - reminder.Start).TotalMinutes);
+        if (late != 0) time.Text = Span(Math.Abs(late)) + (late > 0 ? "前" : "后");
+        var indent = isEvent ? 14 : 53;
+        Children.Add(Look.Row(isEvent ? new Border { Width = 4, MinHeight = 30, CornerRadius = new CornerRadius(2), Background = Look.Tint } : tile, name, time));
+        Fuse.Margin = new Thickness(indent, 9, 0, 0);
         Children.Add(Fuse);
         if (!string.IsNullOrWhiteSpace(reminder.Note))
         {
             var note = Look.Text(reminder.Note.Trim(), 12.5, color: Look.Dim);
             note.MaxLines = 3;
-            note.Margin = new Thickness(53, 9, 0, 0);
+            note.Margin = new Thickness(indent, 9, 0, 0);
             Children.Add(note);
+        }
+        choices = new StackPanel();
+        if (isEvent)
+        {
+            Background = Avalonia.Media.Brushes.Transparent;
+            PointerReleased += (_, _) => { if (!isOver) { End(); Dismissed?.Invoke(); } };
+            return;
         }
         choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(46, 6, 0, -4) };
         foreach (var minutes in ReminderQueue.SnoozeMinutes)
@@ -80,6 +132,8 @@ public sealed class DuePage : StackPanel
         Children.Add(choices);
         tile.PointerReleased += (_, _) => Complete();
     }
+
+    private static string Span(int minutes) => minutes < 60 ? $"{minutes} 分钟" : $"{minutes / 60} 小时";
 
     public void Complete()
     {
