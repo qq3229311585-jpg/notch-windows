@@ -42,6 +42,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     /// 记的是别处的那一份（挪过位置了）也算没开。
     /// Windows 的滚动消息里不分手指和惯性。
     public Core.Touch Touch => Core.Touch.Unknown;
+    public event Action? TouchEnded { add { } remove { } }
     /// Windows 上窗口自己就在任务栏里。
     public bool HasWindow { set { } }
     public bool? StartsWithSystem

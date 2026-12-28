@@ -102,6 +102,7 @@ public sealed class NotchWindow : Window
             // 用系统记的时间：软件卡一下时几下会一起到，照收到的时间算会认错。
             Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp), desktop.Touch);
         };
+        desktop.TouchEnded += () => (host.Child as ITurnable)?.Release();
         SizeChanged += (_, _) => Place();
     }
 

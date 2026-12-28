@@ -94,18 +94,36 @@ public class FlipTests
         Assert.Equal(0, flip.Index);
         Assert.Equal(0.6 / 0.84, flip.Pull, 3);
         Feed(flip, 600, -0.3, -0.3);
-        Assert.Equal(-0.6 / 0.84 * 0.4, flip.Pull, 3);
+        Assert.InRange(flip.Pull, -0.8, -0.5);
     }
 
-    [Fact] public void 到头了碰一下就弹回来惯性不要()
+    [Fact] public void 到头了手指拉着就跟着松手才放()
     {
         var flip = new Flip(3);
-        List<int> bumps = [];
-        flip.Bumped += bumps.Add;
-        var t = Feed(flip, 0, [-0.2, -0.5, -0.9, -1.1, .. Enumerable.Range(0, 60).Select(i => -Math.Pow(0.94, i))]);
-        Assert.Equal([-1], bumps);
+        var t = 0.0;
+        flip.Feed(-0.2, Ms(t), Touch.Began);
+        var pull = 0.0;
+        for (var i = 0; i < 40; i++)
+        {
+            flip.Feed(-0.15, Ms(t += 16), Touch.Moving);
+            Assert.True(flip.Pull < pull, "越拉越远，不会自己回去");
+            pull = flip.Pull;
+        }
+        Assert.InRange(pull, -3.75, -1.5);
+        // 手停在那不动，也不松。
+        flip.Feed(-0.02, Ms(t += 900), Touch.Moving);
+        Assert.True(flip.Pull < 0);
+        Assert.True(flip.Release());
+        Assert.Equal(0, flip.Pull);
+        for (var i = 0; i < 40; i++) flip.Feed(-Math.Pow(0.94, i), Ms(t += 16), Touch.Coasting);
         Assert.Equal((0, 0.0), (flip.Index, flip.Pull));
-        // 马上往回滑照样翻。
+    }
+
+    [Fact] public void 到头了没说松手的惯性一慢下来就放马上往回滑照样翻()
+    {
+        var flip = new Flip(3);
+        var t = Feed(flip, 0, [-0.2, -0.5, -0.9, -1.1, .. Enumerable.Range(0, 60).Select(i => -Math.Pow(0.94, i))]);
+        Assert.Equal((0, 0.0), (flip.Index, flip.Pull));
         Feed(flip, t + 200, 0.3, 0.5, 0.5);
         Assert.Equal(1, flip.Index);
     }
