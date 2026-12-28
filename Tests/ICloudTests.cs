@@ -1,0 +1,426 @@
+public class ICloudTests : IDisposable
+{
+    const string Chosen = FakeCloud.Home + "home/";
+    readonly string folder = Directory.CreateTempSubdirectory().FullName;
+    readonly FakeCloud cloud = new();
+    Settings settings = new();
+    string? secret;
+    Agenda agenda;
+    CalendarSync sync;
+
+    static readonly DateTime Soon = DateTime.Today.AddDays(2).AddHours(15);
+
+    public ICloudTests()
+    {
+        agenda = new Agenda(EventsFile);
+        sync = Open();
+    }
+
+    string EventsFile => Path.Combine(folder, "events.json");
+    CalendarSync Open() => new(agenda, () => secret, s => secret = s, () => settings, s => settings = s, cloud);
+    public void Dispose() => Directory.Delete(folder, true);
+
+    async Task Connect(bool choose = true)
+    {
+        Assert.Null(await sync.ConnectAsync("example@icloud.com", FakeCloud.Password));
+        if (choose) await sync.ChooseAsync(Chosen);
+    }
+
+    Event Add(string id, string title, Kind kind = Kind.Todo, DateTime? start = null)
+    {
+        var e = new Event(id, title, start ?? Soon) { Kind = kind };
+        agenda.Set([new(id, e)]);
+        return e;
+    }
+
+    void Change(string id, Func<Event, Event> change) => agenda.Set([new(id, change(agenda.Find(id)!))]);
+
+    static string Ics(string uid, string title, DateTime start, string more = "") =>
+        $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//iOS 18.0//EN\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTAMP:20260101T000000Z\r\n"
+        + $"DTSTART:{start.ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}\r\nDTEND:{start.AddHours(2).ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}\r\n"
+        + $"SUMMARY:{title}\r\n{more}END:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    string Only(string box = "home") => Assert.Single(cloud.Files(box)).Value.Text;
+
+    [Fact] public async Task 连上后能列出日历认得颜色和能不能写()
+    {
+        cloud.Boxes[FakeCloud.Home + "work/"].CanWrite = false;
+        cloud.Boxes[FakeCloud.Home + "tasks/"] = new("提醒事项") { Component = "VTODO" };
+        await Connect(choose: false);
+        Assert.Equal(["家庭", "工作"], sync.Calendars.Select(c => c.Name));
+        Assert.Equal("#1BADF8", sync.Calendars[0].Color);
+        Assert.False(sync.Calendars[1].CanWrite);
+        Assert.All(cloud.Log, l => Assert.Equal("https", l.Url.Scheme));
+        Assert.Equal("p42-caldav.icloud.com", cloud.Log[^1].Url.Host);
+    }
+
+    [Fact] public async Task 没选日历之前什么都不写()
+    {
+        Add("a", "取快递");
+        await Connect(choose: false);
+        await sync.RunAsync();
+        Assert.Equal(0, cloud.Count("PUT") + cloud.Count("DELETE") + cloud.Count("MKCALENDAR"));
+    }
+
+    [Fact] public async Task 选好日历把没做完的传上去做完的不传()
+    {
+        Add("a", "取快递");
+        Add("b", "交材料");
+        Change("b", e => e with { IsDone = true });
+        await Connect();
+        var ics = Only();
+        Assert.Contains("UID:a", ics);
+        Assert.Contains("SUMMARY:取快递", ics);
+        Assert.Contains("X-NOTCH-KIND:TODO", ics);
+        Assert.Contains($"DTSTART;TZID=", ics);
+        Assert.Contains("BEGIN:VTIMEZONE", ics);
+        Assert.Contains("BEGIN:VALARM", ics);
+        Assert.False(agenda.Find("a")!.IsDirty);
+        Assert.NotNull(agenda.Find("a")!.Etag);
+    }
+
+    [Fact] public async Task 新建测试日历并选上()
+    {
+        Add("a", "取快递");
+        await Connect(choose: false);
+        Assert.Null(await sync.CreateAsync());
+        Assert.Equal("测试", sync.Chosen?.Name);
+        var box = Assert.Single(cloud.Boxes.Values, b => b.Name == "测试");
+        Assert.Single(box.Items);
+        Assert.Equal(1, cloud.Count("MKCALENDAR"));
+    }
+
+    [Fact] public async Task 本机改了删了那边跟着变()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        Change("a", e => e with { IsDone = true });
+        await sync.RunAsync();
+        Assert.Contains("X-NOTCH-DONE:1", Only());
+        Assert.DoesNotContain("VALARM", Only());
+        agenda.Set([new("a", null)]);
+        Assert.Null(agenda.Find("a"));
+        Assert.Empty(agenda.Open(DateTime.Now));
+        await sync.RunAsync();
+        Assert.Empty(cloud.Files("home"));
+        Assert.DoesNotContain("\"a\"", File.ReadAllText(EventsFile));
+    }
+
+    [Fact] public async Task 删了又撤销照样在()
+    {
+        await Connect();
+        var e = Add("a", "取快递");
+        await sync.RunAsync();
+        var before = agenda.Set([new("a", null)]);
+        agenda.Set(before);
+        await sync.RunAsync();
+        Assert.Single(cloud.Files("home"));
+        Assert.Equal(e.Title, agenda.Find("a")?.Title);
+    }
+
+    [Fact] public async Task 删掉传完以后撤销会重新传()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        var before = agenda.Set([new("a", null)]);
+        await sync.RunAsync();
+        agenda.Set(before);
+        await sync.RunAsync();
+        Assert.Single(cloud.Files("home"));
+    }
+
+    [Fact] public async Task 手机上改了时间本机跟着变()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        var later = Soon.AddDays(1);
+        cloud.Phone("home", "a.ics", Ics("a", "取大件", later));
+        await sync.RunAsync();
+        var e = agenda.Find("a")!;
+        Assert.Equal(("取大件", later, Kind.Todo), (e.Title, e.Start, e.Kind));
+        Assert.Equal(later, agenda.Reminders(DateTime.Now).Single().Start.DateTime);
+    }
+
+    [Fact] public async Task 手机上新加的当日程手机上删了本机也没了()
+    {
+        await Connect();
+        cloud.Phone("home", "X%20Y.ics", Ics("PHONE-1", "看牙医", Soon, "LOCATION:口腔医院\r\n"));
+        await sync.RunAsync();
+        var e = agenda.Find("PHONE-1")!;
+        Assert.Equal((Kind.Event, "口腔医院", false), (e.Kind, e.Location, e.IsReadOnly));
+        cloud.PhoneDelete("home", "X%20Y.ics");
+        await sync.RunAsync();
+        Assert.Null(agenda.Find("PHONE-1"));
+    }
+
+    [Fact] public async Task 挪到读的范围外面不当删了()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        // 假服务器照样会列出来，所以让它从查询里消失、单独拿还在。
+        var far = DateTime.Today.AddDays(400);
+        var moved = false;
+        cloud.Before = (method, path) =>
+        {
+            if (method == "REPORT" && path == Chosen) cloud.Boxes[Chosen].Items.Remove("a.ics");
+            if (method == "GET" && !moved) { moved = true; cloud.Phone("home", "a.ics", Ics("a", "取快递", far)); }
+        };
+        cloud.Boxes[Chosen].Version++;
+        await sync.RunAsync();
+        Assert.Equal(far, agenda.Find("a")?.Start);
+    }
+
+    [Fact] public async Task 两边都改了本机说了算()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        cloud.Phone("home", "a.ics", Ics("a", "手机改的", Soon));
+        Change("a", e => e with { Title = "本机改的" });
+        await sync.RunAsync();
+        Assert.Contains("SUMMARY:本机改的", Only());
+        Assert.Equal("本机改的", agenda.Find("a")!.Title);
+    }
+
+    [Fact] public async Task 传的时候被手机抢先就重读再试()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        Change("a", e => e with { Title = "本机改的" });
+        var once = false;
+        cloud.Before = (method, _) =>
+        {
+            if (method == "PUT" && !once) { once = true; cloud.Phone("home", "a.ics", Ics("a", "手机改的", Soon, "X-PHONE:1\r\n")); }
+        };
+        var puts = cloud.Count("PUT");
+        await sync.RunAsync();
+        Assert.Equal(puts + 2, cloud.Count("PUT"));
+        Assert.Contains("SUMMARY:本机改的", Only());
+        Assert.Contains("X-PHONE:1", Only());
+        Assert.Null(sync.Trouble);
+    }
+
+    [Fact] public async Task 传到一半又改了下一轮补上()
+    {
+        await Connect();
+        Add("a", "取快递");
+        var once = false;
+        cloud.Before = (method, _) => { if (method == "PUT" && !once) { once = true; Change("a", e => e with { Title = "又改了" }); } };
+        await sync.RunAsync();
+        Assert.True(agenda.Find("a")!.IsDirty);
+        await sync.RunAsync();
+        Assert.Contains("SUMMARY:又改了", Only());
+    }
+
+    [Fact] public async Task 传到一半删掉了下一轮去删()
+    {
+        await Connect();
+        Add("a", "取快递");
+        cloud.Before = (method, _) => { if (method == "PUT") agenda.Set([new("a", null)]); };
+        await sync.RunAsync();
+        await sync.RunAsync();
+        Assert.Empty(cloud.Files("home"));
+    }
+
+    [Fact] public async Task 回话里没有ETag就再读一次()
+    {
+        cloud.IsSilent = true;
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        Assert.NotNull(agenda.Find("a")!.Etag);
+        Assert.False(agenda.Find("a")!.IsDirty);
+    }
+
+    [Fact] public async Task 没网照样记有网了补上()
+    {
+        await Connect();
+        cloud.IsOffline = true;
+        Add("a", "取快递");
+        await sync.RunAsync();
+        Assert.Equal(SyncTrouble.Offline, sync.Trouble);
+        agenda = new Agenda(EventsFile);
+        sync = Open();
+        cloud.IsOffline = false;
+        await sync.RunAsync();
+        Assert.Null(sync.Trouble);
+        Assert.Single(cloud.Files("home"));
+    }
+
+    [Fact] public async Task 专用密码不对什么都不记下()
+    {
+        Assert.Equal(SyncTrouble.BadPassword, await sync.ConnectAsync("example@icloud.com", "wrong"));
+        Assert.Null(secret);
+        Assert.Null(settings.Account);
+    }
+
+    [Fact] public async Task 密码失效以后不再一直试()
+    {
+        await Connect();
+        secret = "expired";
+        await sync.RunAsync();
+        Assert.Equal(SyncTrouble.BadPassword, sync.Trouble);
+        var count = cloud.Log.Count;
+        await sync.RunAsync();
+        Assert.Equal(count, cloud.Log.Count);
+        Assert.Null(await sync.ConnectAsync("example@icloud.com", FakeCloud.Password));
+        Assert.Null(sync.Trouble);
+    }
+
+    [Fact] public async Task 日历没动就不读()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        await sync.RunAsync();
+        var reads = cloud.Count("REPORT") + cloud.Count("GET");
+        await sync.RunAsync();
+        await sync.RunAsync();
+        Assert.Equal(reads, cloud.Count("REPORT") + cloud.Count("GET"));
+    }
+
+    [Fact] public async Task 别的日历只读能提醒绝不写()
+    {
+        cloud.Phone("work", "m.ics", Ics("M", "开周会", Soon));
+        await Connect();
+        var e = Assert.Single(agenda.Open(DateTime.Now));
+        Assert.Equal(("开周会", true, Kind.Event), (e.Title, e.IsReadOnly, e.Kind));
+        Assert.Single(agenda.Reminders(DateTime.Now));
+        agenda.Set([new(e.Id, null)]);
+        agenda.Set([new(e.Id, e with { Title = "改" })]);
+        await sync.RunAsync();
+        Assert.Equal("开周会", agenda.Find(e.Id)?.Title);
+        Assert.DoesNotContain(cloud.Log, l => l.Method is "PUT" or "DELETE" && l.Url.AbsolutePath.Contains("/work/"));
+    }
+
+    [Fact] public async Task 关掉的日历不提醒打开又回来()
+    {
+        cloud.Phone("work", "m.ics", Ics("M", "开周会", Soon));
+        await Connect();
+        await sync.Listen(FakeCloud.Home + "work/", false);
+        Assert.Empty(agenda.Open(DateTime.Now));
+        await sync.Listen(FakeCloud.Home + "work/", true);
+        Assert.Single(agenda.Open(DateTime.Now));
+    }
+
+    [Fact] public async Task 重复的只读日程一次一次展开()
+    {
+        cloud.Phone("work", "r.ics", Ics("R", "例会", Soon, "RRULE:FREQ=DAILY;COUNT=3\r\n"));
+        await Connect();
+        Assert.Equal([Soon, Soon.AddDays(1), Soon.AddDays(2)], agenda.Open(DateTime.Now).Select(e => e.Start));
+    }
+
+    [Fact] public async Task 选中日历里表达不了的重复只看不写()
+    {
+        cloud.Phone("home", "r.ics", Ics("R", "隔周会", Soon, "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=2\r\n"));
+        await Connect();
+        var all = agenda.Open(DateTime.Now);
+        Assert.Equal([Soon, Soon.AddDays(14)], all.Select(e => e.Start));
+        Assert.All(all, e => Assert.True(e.IsReadOnly));
+        Assert.Equal(0, cloud.Count("PUT"));
+    }
+
+    [Fact] public async Task 重复提醒做完一次记得住()
+    {
+        await Connect();
+        var start = DateTime.Today.AddHours(9);
+        agenda.Set([new("a", new Event("a", "吃药", start) { Repeat = Repeat.Weekdays, DoneUntil = start })]);
+        await sync.RunAsync();
+        Assert.Contains("RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", Only());
+        // 换一台没见过它的电脑读回来。
+        File.Delete(EventsFile);
+        agenda = new Agenda(EventsFile);
+        sync = Open();
+        await sync.RunAsync();
+        var e = agenda.Find("a")!;
+        Assert.Equal((Repeat.Weekdays, start, start), (e.Repeat, e.Start, e.DoneUntil!.Value));
+    }
+
+    [Fact] public async Task 改已有的事时不认识的行原样留着()
+    {
+        await Connect();
+        const string map = "X-APPLE-STRUCTURED-LOCATION;VALUE=URI;X-TITLE=\"a:b;c\":geo:31.2,121.4";
+        cloud.Phone("home", "p.ics", Ics("P", "看牙医", Soon,
+            $"LOCATION:医院\r\n{map}\r\nATTENDEE;CN=x:mailto:a@example.com\r\nBEGIN:VALARM\r\nACTION:AUDIO\r\nTRIGGER:-PT30M\r\nEND:VALARM\r\n"));
+        await sync.RunAsync();
+        var was = Only();
+        Assert.Equal(30, agenda.Find("P")!.RemindBefore);
+        Change("P", e => e with { Title = "复查牙齿" });
+        await sync.RunAsync();
+        var now = Only();
+        foreach (var line in was.Split("\r\n").Where(l => l.Length > 0 && !l.StartsWith("SUMMARY") && !l.StartsWith("DTSTAMP")))
+            Assert.Contains(line + "\r\n", now);
+        Assert.Contains("SUMMARY:复查牙齿", now);
+        // 改时间：长短照旧，闹钟换成新的。
+        Change("P", e => e with { Start = Soon.AddHours(1) });
+        await sync.RunAsync();
+        now = Only();
+        Assert.Contains(map, now);
+        Assert.Contains("TRIGGER:-PT30M", now);
+        Assert.DoesNotContain("ACTION:AUDIO", now);
+        Assert.Equal(Soon.AddHours(1), agenda.Find("P")!.Start);
+        // 换一台没见过它的电脑读回来，提前几分钟还认得。
+        File.Delete(EventsFile);
+        agenda = new Agenda(EventsFile);
+        sync = Open();
+        await sync.RunAsync();
+        var read = agenda.Find("P")!;
+        Assert.Equal((Soon.AddHours(1), 30, "医院"), (read.Start, read.RemindBefore, read.Location));
+    }
+
+    [Fact] public async Task 换日历时没做完的换个编号传过去()
+    {
+        Add("a", "取快递");
+        await Connect();
+        await sync.ChooseAsync(FakeCloud.Home + "work/");
+        Assert.Single(cloud.Files("work"));
+        Assert.Single(cloud.Files("home"));
+        Assert.Null(sync.Trouble);
+        // 旧日历里那份是我们自己写的，不能又提醒一遍。
+        Assert.Single(agenda.Open(DateTime.Now));
+    }
+
+    [Fact] public async Task 断开忘掉密码和只读日程本机记的留着()
+    {
+        cloud.Phone("work", "m.ics", Ics("M", "开周会", Soon));
+        Add("a", "取快递");
+        await Connect();
+        sync.Disconnect();
+        Assert.Null(secret);
+        Assert.Null(settings.Account);
+        Assert.Null(settings.Calendar);
+        Assert.Equal("取快递", Assert.Single(agenda.Open(DateTime.Now)).Title);
+    }
+
+    [Fact] public void 老的记事文件照样能读()
+    {
+        File.WriteAllText(EventsFile, """[{"Id":"a","Title":"取快递","Start":"2026-12-29T17:00:00","Kind":"Todo","IsDone":false}]""");
+        var e = new Agenda(EventsFile).Find("a")!;
+        Assert.Equal((false, false, false), (e.IsDirty, e.IsReadOnly, e.IsDeleted));
+    }
+
+    [Fact] public void 手机日历里的事不让AI改删勾()
+    {
+        var phone = new Event("p", "看牙医", Soon) { IsReadOnly = true };
+        foreach (var tool in new[] { "update_event", "delete_event", "complete_event" })
+        {
+            var reply = new System.Text.Json.Nodes.JsonObject
+            {
+                ["content"] = "",
+                ["tool_calls"] = new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject
+                {
+                    ["id"] = "c", ["function"] = new System.Text.Json.Nodes.JsonObject { ["name"] = tool, ["arguments"] = """{"id":"e1","title":"x"}""" },
+                }),
+            };
+            var plan = Assistant.Read(reply, [], new() { ["e1"] = phone }, DateTime.Now);
+            Assert.Equal("「看牙医」是手机日历里的，要在手机上改", plan.Question);
+            Assert.Empty(plan.Changes);
+            Assert.Empty(plan.Finished);
+        }
+    }
+}

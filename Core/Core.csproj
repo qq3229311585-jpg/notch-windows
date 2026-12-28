@@ -5,6 +5,9 @@
     <AssemblyName>Notch.Core</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Ical.Net" Version="5.2.4" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- 这两份是选模型时考过试的原文，改一个字都要重新考（见 Try）。 -->
     <EmbeddedResource Include="Voice/prompt.txt" LogicalName="prompt.txt" />
     <EmbeddedResource Include="Voice/tools.json" LogicalName="tools.json" />

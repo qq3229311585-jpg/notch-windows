@@ -140,6 +140,7 @@ public sealed class Assistant(Cloud cloud)
                         return results.Count > 0 ? string.Join("", results) : Ask("没听明白，再说一次？");
                     case "update_event":
                         if (Which(a) is not { } old) return Ask("要改哪一条？");
+                        if (old.IsReadOnly) return Ask(OnPhone(old));
                         var next = Fill(old with { Title = Title(a) ?? old.Title, Kind = Sort(a) ?? old.Kind }, a);
                         if (a["start"] is not null)
                         {
@@ -154,10 +155,12 @@ public sealed class Assistant(Cloud cloud)
                         return "等用户点头。";
                     case "delete_event":
                         if (Which(a) is not { } gone) return Ask("要取消哪一条？");
+                        if (gone.IsReadOnly) return Ask(OnPhone(gone));
                         plan.Changes.Add(new(gone, null));
                         return "等用户点头。";
                     case "complete_event":
                         if (Which(a) is not { } done) return Ask("哪一条做完了？");
+                        if (done.IsReadOnly) return Ask(OnPhone(done));
                         plan.Finished.Add(done);
                         return "已标为做完。";
                     case "ask_user":
@@ -169,6 +172,7 @@ public sealed class Assistant(Cloud cloud)
         }
         return plan;
 
+        static string OnPhone(Event e) => $"「{e.Title}」是手机日历里的，要在手机上改";
         Event? Which(JsonObject a) => names.GetValueOrDefault((string?)a["id"] ?? "");
         static Event Fill(Event e, JsonObject a) => e with
         {
