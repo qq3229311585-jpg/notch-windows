@@ -83,7 +83,8 @@ public sealed class MacMedia : IMediaWatcher
             if (cover is not null && current?.Cover is { } old && old.AsSpan().SequenceEqual(cover)) cover = old;
 
             Publish(new MediaSession(app, title, Text("artist") ?? "", isPlaying, position, TimeSpan.FromSeconds(Number("duration")))
-            { Cover = cover, At = at });
+            // 帮手不说能不能跳，有时长的就当能。
+            { Cover = cover, At = at, CanSeek = Number("duration") > 0 });
         }
         catch (Exception e) when (e is JsonException or FormatException or KeyNotFoundException or InvalidOperationException)
         {
@@ -104,6 +105,16 @@ public sealed class MacMedia : IMediaWatcher
         var id = command switch { MediaCommand.Next => "4", MediaCommand.Previous => "5", _ => "2" };
         using var send = Run("send", id);
         await send.WaitForExitAsync();
+    }
+
+    public async Task SeekAsync(TimeSpan position)
+    {
+        if (current is not { } media) return;
+        // 帮手收的是微秒。
+        using var seek = Run("seek", ((long)position.TotalMicroseconds).ToString(CultureInfo.InvariantCulture));
+        // 播放器重新量要等一会儿，先按跳过去的算，进度条不往回闪。
+        Publish(media with { Position = position, At = DateTimeOffset.Now });
+        await seek.WaitForExitAsync();
     }
 
     public void Dispose()

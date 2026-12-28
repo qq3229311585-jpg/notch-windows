@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 在 Mac 上试用，贴着真刘海（后面加 --windows 是从菜单栏下面滑下来的样子）：先退出 Boring Notch，试完自动打开它。按 Control+C 结束。
+# 在 Mac 上试用，药丸挂在菜单栏下面，跟 Windows 上一样（后面加 --notch 是贴着真刘海的样子）：先退出 Boring Notch，试完自动打开它。按 Control+C 结束。
 cd "${0:A:h}" || exit 1
 app=$PWD/out/mac/Notch.app
 # 上次的还开着就先关掉，不然 open 只会把旧的又叫出来。
@@ -17,4 +17,5 @@ trap 'exit 0' INT TERM
 print "按住 Ctrl+L 说话，说完松手。头一次会问能不能用麦克风，点允许，再说一次。"
 print "苹果账户、密钥都在「设置」里填：再双击一次图标，或者点菜单栏的小图标。"
 print "试完按 Control+C。"
-open -W "$app" "$@"
+# --args 后面的才交给软件，不然 open 会当成自己的参数。
+open -W "$app" --args "$@"

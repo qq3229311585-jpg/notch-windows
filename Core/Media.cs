@@ -9,6 +9,10 @@ public sealed record MediaSession(
 {
     /// 封面图片的原始内容，png 或 jpg。
     public byte[]? Cover { get; init; }
+    /// 软件让不让拖进度、切上一首下一首。
+    public bool CanSeek { get; init; }
+    public bool CanNext { get; init; } = true;
+    public bool CanPrevious { get; init; } = true;
     /// Position 是什么时候量的。正在放的话，现在放到哪要加上过去的时间。
     public DateTimeOffset At { get; init; } = DateTimeOffset.Now;
 
@@ -116,4 +120,5 @@ public interface IMediaWatcher : IDisposable
     event Action<MediaSession?>? Changed;
     Task StartAsync();
     Task SendAsync(MediaCommand command);
+    Task SeekAsync(TimeSpan position);
 }

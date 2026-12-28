@@ -10,7 +10,7 @@ using Notch.Core;
 
 namespace Notch;
 
-public enum Icon { Undo, Enter, Cross, Again, Play, Pause, Next, Note }
+public enum Icon { Undo, Enter, Cross, Again, Play, Pause, Next, Previous, Back, Forward, Note }
 
 /// 能左右滑的页面。
 public interface ITurnable
@@ -71,10 +71,14 @@ public static class Look
             Icon.Again => "M12.9,8.4 A4.9,4.9 0 1 1 11.3,4.4 M11.5,1.9 V4.8 H8.6",
             Icon.Play => "M5.6,3.6 L12.4,8 L5.6,12.4 Z",
             Icon.Next => "M3.8,4 L10,8 L3.8,12 Z M12.4,4 V12",
+            Icon.Previous => "M12.2,4 L6,8 L12.2,12 Z M3.6,4 V12",
+            // 退 10 秒、进 10 秒：两个尖，不写数字。
+            Icon.Back => "M8,4 L2.4,8 L8,12 Z M14,4 L8.4,8 L14,12 Z",
+            Icon.Forward => "M8,4 L13.6,8 L8,12 Z M2,4 L7.6,8 L2,12 Z",
             Icon.Note => "M6.4,11.6 V3.6 L12.6,2.4 V10.4 M6.4,11.6 A1.8,1.5 0 1 1 2.8,11.6 A1.8,1.5 0 1 1 6.4,11.6 M12.6,10.4 A1.8,1.5 0 1 1 9,10.4 A1.8,1.5 0 1 1 12.6,10.4",
             _ => "M5.8,3.8 V12.2 M10.2,3.8 V12.2",
         }),
-        Stroke = color, Fill = icon is Icon.Play or Icon.Next ? White : null, StrokeThickness = 1.6,
+        Stroke = color, Fill = icon is Icon.Play or Icon.Next or Icon.Previous or Icon.Back or Icon.Forward ? White : null, StrokeThickness = 1.6,
         StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = 16, Height = 16, Stretch = Stretch.None,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
@@ -192,6 +196,15 @@ public sealed class CheckTile : Moving
     protected override void Advance(double seconds) => time += seconds;
     public void Fill() { time = 0; Wake(); }
 
+    /// 圆圈自己就是倒计时：还剩几成。
+    public double Remaining
+    {
+        set { remaining = value; InvalidateVisual(); }
+    }
+
+    private double remaining = 1;
+    private static readonly IBrush Faint = new SolidColorBrush(Color.FromArgb(64, 176, 204, 255));
+
     public override void Render(DrawingContext c)
     {
         c.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
@@ -201,7 +214,9 @@ public sealed class CheckTile : Moving
         c.DrawRectangle(null, new Pen(fill > 0 ? Look.Tint : Look.Line), Box, 6, 6);
         var center = new Point(34, 24);
         c.DrawEllipse(Brushes.Black, null, center, 11, 11);
-        c.DrawEllipse(time < 0 ? null : Look.Tint, new Pen(Look.Tint, 2), center, 8, 8);
+        if (time >= 0) { c.DrawEllipse(Look.Tint, new Pen(Look.Tint, 2), center, 8, 8); return; }
+        c.DrawEllipse(null, new Pen(Faint, 2), center, 8, 8);
+        Ring.Draw(c, center, 8, remaining);
     }
 }
 
@@ -245,13 +260,15 @@ public sealed class StrikeText : Moving
     }
 }
 
-/// 慢慢收完的线。鼠标放上去就停住。
+/// 慢慢收完的线。鼠标放上去就停住。提醒那边只用它数时间，画在圆圈上。
 public class FuseLine : Moving
 {
     private readonly double length;
     private double left;
     private bool isHeld;
     public event Action? Finished;
+    /// 每走一点说一声还剩几成。
+    public event Action<double>? Moved;
 
     public FuseLine(TimeSpan length)
     {
@@ -273,6 +290,7 @@ public class FuseLine : Moving
     {
         if (isHeld || left <= 0) return;
         left -= seconds;
+        Moved?.Invoke(Remaining);
         if (left <= 0) Dispatcher.UIThread.Post(() => Finished?.Invoke());
     }
 
@@ -283,7 +301,7 @@ public class FuseLine : Moving
     }
 }
 
-/// 提醒下面那条线：平时是倒计时；鼠标进来变成刻度，两指左右滑选推迟多久。
+/// 提醒的刻度：鼠标进来才露出来，两指左右滑选推迟多久。倒计时也在这里数，画在圆圈上。
 public sealed class Ruler : FuseLine
 {
     private const double Morph = 0.18, Hop = 0.26, Glow = 0.32;
@@ -302,7 +320,8 @@ public sealed class Ruler : FuseLine
 
     public Ruler() : base(ReminderQueue.Stay)
     {
-        Transitions = [Look.Glide(HeightProperty, 220)];
+        Height = 30;
+        IsHitTestVisible = false;
         dial.Stepped += index =>
         {
             (from, to, hop, glow, pull) = (Position, index, 0, 0, 0);
@@ -318,6 +337,8 @@ public sealed class Ruler : FuseLine
     }
 
     public bool IsPending => dial.IsPending;
+    /// 刻度露出来了、收回去了。
+    public event Action? Morphed;
 
     public bool IsRuler
     {
@@ -326,7 +347,8 @@ public sealed class Ruler : FuseLine
         {
             if (isRuler == value) return;
             isRuler = value;
-            Height = value ? 30 : 2;
+            IsHitTestVisible = value;
+            Morphed?.Invoke();
             Cursor = value ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
             Wake();
         }
@@ -383,9 +405,6 @@ public sealed class Ruler : FuseLine
     {
         c.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         var t = Look.Ease(shown);
-        var fuse = Bounds.Width * Remaining;
-        using (c.PushOpacity(1 - t))
-            if (fuse > 0.5) c.DrawRectangle(Look.Tint, null, new Rect(0, 0, fuse, 2), 1, 1);
         if (t <= 0) return;
 
         using var unit = Words(" 分钟", Look.Dim);
@@ -522,10 +541,14 @@ public sealed class Handover : Moving
     protected override bool IsMoving => time < Length;
     protected override void Advance(double seconds) => time += seconds;
 
-    /// line 是横线最后停的高度，floor 是卡片的底。
-    public void Play(Motion motion, Point from, double radius, double line, double floor)
+    private double length, fade, fading;
+
+    /// line 是横线最后停的高度，length 是横线拉多长，floor 是卡片的底。
+    public void Play(Motion motion, Point from, double radius, double line, double length, double floor, bool isPill)
     {
-        (this.motion, this.from, this.radius, this.line, this.floor) = (motion, from, radius, line, floor);
+        // 落在药丸正中间的要早点淡掉，字马上就浮上来。
+        (fade, fading) = isPill ? (0.55, 0.3) : (0.75, 0.45);
+        (this.motion, this.from, this.radius, this.line, this.length, this.floor) = (motion, from, radius, line, length, floor);
         time = 0;
         Wake();
     }
@@ -546,71 +569,161 @@ public sealed class Handover : Moving
         }
         // 圆点往两边拉成一条线，升上去，再淡掉。
         var wide = Smooth(time / 0.55);
-        var width = radius * 2 + (NotchWindow.OpenWidth - NotchWindow.Side * 2 - radius * 2) * wide;
+        var width = radius * 2 + (length - radius * 2) * wide;
         var height = radius * 2 + (2 - radius * 2) * wide;
         var up = from.Y + (line - from.Y) * Smooth((time - 0.18) / 0.42);
-        using (c.PushOpacity(1 - Smooth((time - 0.75) / 0.45)))
+        using (c.PushOpacity(1 - Smooth((time - fade) / fading)))
             c.DrawRectangle(Look.Tint, null, new Rect(from.X - width / 2, up - height / 2, width, height), height / 2, height / 2);
     }
 }
 
-/// 那块黑的本身：下面两个圆角，底边能往下坠一块。大小自己慢慢变。
+/// 那块黑的本身。浮着时四个角都是圆的；贴着真刘海时上面是直的。宽、高、圆角、上边各挂一根弹簧。
 public sealed class Blob : Moving
 {
-    public static readonly TimeSpan Length = TimeSpan.FromSeconds(0.5);
-    /// 圆点交给卡片那一下长得慢一点。
+    /// 圆点交给卡片那一下长得慢一点，照定好的时间走，不用弹簧。
     public static readonly TimeSpan Handed = TimeSpan.FromSeconds(0.62);
-    private TimeSpan length = Length;
-    private Size from, to;
-    private double time = 1, radius = 20, oldRadius = 20, moreWidth, moreHeight, bump, bumpX;
-
-    /// 上面两边往外撇多少，像从真刘海里长出来。没有真刘海就是 0。
-    public double Flare { get; init; }
+    /// 掉下来之前在上面多高。
+    public const double Above = 40;
+    /// 弹的那一下会超出一点，四周多要这么几个像素。
+    private const double Spare = 4;
+    private readonly Spring width = new(0), height = new(0), corner = new(16), top = new(0);
+    private Size from;
+    private double fromCorner, time = 1;
+    private bool wasMoving;
+    private double moreWidth, moreHeight, bump, bumpX;
+    /// 会往下坠的时候，地方提前留够，不用一下一下改窗口。
+    private bool isSagging;
 
     public Blob() => IsHitTestVisible = false;
 
-    protected override bool IsMoving => time < 1;
+    /// 上面两边往外撇多少，像从真刘海里长出来。没有真刘海就是 0。
+    public double Flare { get; init; }
+    /// 窗口要多大才装得下。
+    public event Action? Reframed;
+    /// 每一帧。
+    public event Action? Stepped;
+    /// 停稳了。
+    public event Action? Rested;
+
+    protected override bool IsMoving => time < 1 || !width.IsResting || !height.IsResting || !corner.IsResting || !top.IsResting;
 
     protected override void Advance(double seconds)
     {
-        time += seconds / length.TotalSeconds;
+        if (time < 1) Timed(seconds);
+        else
+        {
+            width.Step(seconds);
+            height.Step(seconds);
+            corner.Step(seconds);
+        }
+        top.Step(seconds);
+        Stepped?.Invoke();
+        if (IsMoving || !wasMoving) return;
+        wasMoving = false;
         // 变小时窗口要等黑块收完才跟着变小，不然会切掉一截。
-        if (time >= 1) InvalidateMeasure();
+        Reframed?.Invoke();
+        Rested?.Invoke();
     }
 
-    /// 有真刘海时带一点点弹，跟 Mac 版一个手感；贴着屏幕边滑下来的不弹。
-    private double Progress => time >= 1 ? 1
-        : Flare > 0 ? 1 - Math.Exp(-7.5 * time) * (Math.Cos(5.2 * time) + 7.5 / 5.2 * Math.Sin(5.2 * time)) : Look.Ease(time);
+    private void Timed(double seconds)
+    {
+        time += seconds / Handed.TotalSeconds;
+        var to = Target;
+        var t = Math.Min(time, 1);
+        var p = t >= 1 ? 1 : 1 - Math.Exp(-7.5 * t) * (Math.Cos(5.2 * t) + 7.5 / 5.2 * Math.Sin(5.2 * t));
+        Carry(width, from.Width + (to.Width - from.Width) * p, seconds);
+        Carry(height, from.Height + (to.Height - from.Height) * p, seconds);
+        Carry(corner, fromCorner + (corner.Target - fromCorner) * t, seconds);
+        if (time < 1) return;
+        width.Snap(to.Width);
+        height.Snap(to.Height);
+        corner.Snap(corner.Target);
 
-    private Size Now
+        // 记着速度，半路改主意时接得上。
+        static void Carry(Spring spring, double value, double seconds) => spring.Carry(value, (value - spring.Value) / seconds);
+    }
+
+    public Size Now => new(Math.Max(0, width.Value), Math.Max(0, height.Value));
+    /// 长成之后的大小。
+    public Size Target => new(width.Target, height.Target);
+    /// 离该在的地方往上多少，0 到 -40。
+    public double Top => top.Value;
+
+    public Size Room
     {
         get
         {
-            var t = Progress;
-            return new Size(from.Width + (to.Width - from.Width) * t, from.Height + (to.Height - from.Height) * t);
+            var room = IsMoving
+                ? new Size(Math.Max(Math.Max(from.Width, width.Target), width.Value) + Spare * 2, Math.Max(Math.Max(from.Height, height.Target), height.Value) + Spare)
+                : Target;
+            return isSagging ? room + new Size(32, 52) : room;
         }
     }
 
-    public void Resize(Size size, double radius, bool animated, TimeSpan? over = null)
+    /// isTweak 是露歌名、长刻度这种小变化。
+    public void Resize(Size size, double radius, bool animated, bool isTweak = false, bool isHanded = false)
     {
-        if (size == to && animated) return;
-        length = over ?? Length;
-        (oldRadius, this.radius) = (this.radius, radius);
-        (from, to) = (animated ? Now + new Size(moreWidth, moreHeight) : size, size);
+        if (size == Target && radius == corner.Target && animated) return;
+        isSagging = false;
+        from = animated ? Now + new Size(moreWidth, moreHeight) : size;
+        var isShrinking = size.Height < height.Target || (size.Height == height.Target && size.Width < width.Target);
+        // 缩回去不弹。
+        var (duration, bounce) = isShrinking ? (0.38, 0.0) : isTweak ? (0.4, 0.1) : (0.45, 0.15);
+        if (!animated)
+        {
+            width.Snap(size.Width);
+            height.Snap(size.Height);
+            corner.Snap(radius);
+            (time, bump) = (1, 0);
+        }
+        else
+        {
+            if (moreWidth != 0 || moreHeight != 0)
+            {
+                width.Carry(from.Width, width.Velocity);
+                height.Carry(from.Height, height.Velocity);
+            }
+            (fromCorner, time) = (corner.Value, isHanded ? 0 : 1);
+            width.Aim(size.Width, duration, bounce);
+            height.Aim(size.Height, duration, bounce);
+            corner.Aim(radius, duration, bounce);
+        }
         moreWidth = moreHeight = 0;
-        time = animated ? 0 : 1;
-        if (!animated) bump = 0;
-        InvalidateMeasure();
+        Start();
+    }
+
+    /// 掉下来（away 是收上去）。
+    public void Fall(bool away)
+    {
+        var (duration, bounce) = away ? (0.38, 0.0) : (0.45, 0.15);
+        top.Aim(away ? -Above : 0, duration, bounce);
+        Start();
+    }
+
+    /// 出场前先摆到上面。
+    public void Lift()
+    {
+        top.Snap(-Above);
+        Stepped?.Invoke();
+    }
+
+    private void Start()
+    {
+        wasMoving = IsMoving;
+        Reframed?.Invoke();
+        Stepped?.Invoke();
+        InvalidateVisual();
         Wake();
     }
 
     /// 页面自己在慢慢变高，黑块贴着它走，不另起一段动画。
-    public void Follow(double height)
+    public void Follow(double to)
     {
-        if (Math.Abs(height - to.Height) < 0.5) return;
-        if (time >= 1) from = new Size(to.Width, height);
-        to = new Size(to.Width, height);
-        InvalidateMeasure();
+        if (Math.Abs(to - height.Target) < 0.5) return;
+        if (height.IsResting && time >= 1) height.Snap(to);
+        else height.Follow(to);
+        Reframed?.Invoke();
+        Stepped?.Invoke();
         InvalidateVisual();
     }
 
@@ -618,46 +731,62 @@ public sealed class Blob : Moving
     public void Sag(double width, double height, double bump, double x)
     {
         (moreWidth, moreHeight, this.bump, bumpX) = (width, height, bump, x);
+        if (!isSagging) { isSagging = true; Reframed?.Invoke(); }
+        Stepped?.Invoke();
         InvalidateVisual();
     }
 
-    // 弹的那一下会超出一点，留点地方。
-    protected override Size MeasureOverride(Size available) =>
-        new(0, time < 1 ? Math.Max(from.Height, to.Height) + (Flare > 0 ? 4 : 0) : to.Height);
-
-    public override void Render(DrawingContext c)
+    /// 黑块的轮廓。里面的东西也照它裁，不露到外面。room 是画布多宽。
+    public Geometry Outline(double room)
     {
         var size = Now;
-        var width = size.Width + moreWidth;
+        var across = size.Width + moreWidth;
         var bottom = size.Height + moreHeight;
         // 换成卡片时，坠着的那块跟着落平。
         var sag = time < 1 ? bump * (1 - Look.Ease(time)) : bump;
-        var left = (Bounds.Width - width) / 2;
-        var right = left + width;
-        var r = Math.Min(oldRadius + (radius - oldRadius) * Math.Clamp(time, 0, 1), bottom);
+        var left = (room - across) / 2;
+        var right = left + across;
+        var r = Math.Max(0, Math.Min(corner.Value, Math.Min(bottom, across) / 2));
         var shape = new StreamGeometry();
-        using (var g = shape.Open())
+        using var g = shape.Open();
+        if (Flare > 0)
         {
             g.BeginFigure(new Point(left - Flare, 0), true);
             g.LineTo(new Point(right + Flare, 0));
             g.QuadraticBezierTo(new Point(right, 0), new Point(right, Flare));
-            g.LineTo(new Point(right, bottom - r));
-            g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
-            if (sag > 0.3)
-            {
-                const double half = 46;
-                var x = Bounds.Width / 2 + bumpX;
-                var (a, b) = (Math.Max(x - half, left + r), Math.Min(x + half, right - r));
-                g.LineTo(new Point(b, bottom));
-                g.CubicBezierTo(new Point(x + half * 0.42, bottom), new Point(x + half * 0.48, bottom + sag), new Point(x, bottom + sag));
-                g.CubicBezierTo(new Point(x - half * 0.48, bottom + sag), new Point(x - half * 0.42, bottom), new Point(a, bottom));
-            }
-            g.LineTo(new Point(left + r, bottom));
-            g.ArcTo(new Point(left, bottom - r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+        }
+        else
+        {
+            g.BeginFigure(new Point(left + r, 0), true);
+            g.LineTo(new Point(right - r, 0));
+            g.ArcTo(new Point(right, r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+        }
+        g.LineTo(new Point(right, bottom - r));
+        g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
+        if (sag > 0.3)
+        {
+            const double half = 46;
+            var x = room / 2 + bumpX;
+            var (a, b) = (Math.Max(x - half, left + r), Math.Min(x + half, right - r));
+            g.LineTo(new Point(b, bottom));
+            g.CubicBezierTo(new Point(x + half * 0.42, bottom), new Point(x + half * 0.48, bottom + sag), new Point(x, bottom + sag));
+            g.CubicBezierTo(new Point(x - half * 0.48, bottom + sag), new Point(x - half * 0.42, bottom), new Point(a, bottom));
+        }
+        g.LineTo(new Point(left + r, bottom));
+        g.ArcTo(new Point(left, bottom - r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+        if (Flare > 0)
+        {
             g.LineTo(new Point(left, Flare));
             g.QuadraticBezierTo(new Point(left, 0), new Point(left - Flare, 0));
-            g.EndFigure(true);
         }
-        c.DrawGeometry(Brushes.Black, null, shape);
+        else
+        {
+            g.LineTo(new Point(left, r));
+            g.ArcTo(new Point(left + r, 0), new Size(r, r), 0, false, SweepDirection.Clockwise);
+        }
+        g.EndFigure(true);
+        return shape;
     }
+
+    public override void Render(DrawingContext c) => c.DrawGeometry(Brushes.Black, null, Outline(Bounds.Width));
 }

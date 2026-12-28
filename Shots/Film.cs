@@ -22,6 +22,7 @@ static class Film
         var tomorrow = now.Date.AddDays(1);
         var parcel = new Event("a", "取快递", tomorrow.AddHours(15)) { Location = "菜鸟驿站" };
         var meeting = new Event("b", "去科技馆开会", tomorrow.AddHours(33)) { Kind = Kind.Event, Location = "科技馆" };
+        Spoken("说话", Motion.Dot, Pages.Saved([parcel], [], null, now, _ => { }));
         Spoken("下坠", Motion.Drop, Pages.Saved([meeting], [], "交材料要几点提醒你？", now, _ => { }));
         Spoken("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, _ => { }), new(179, 32));
         Spoken("Mac-两件", Motion.Dot, Pages.Saved([parcel, meeting], [], null, now, _ => { }), new(179, 32));
@@ -90,8 +91,136 @@ static class Film
             ]);
         }
 
+        // 药丸：每一帧照软件里那样问一遍 Pill，放什么由脚本改。
+        void Playing(string name, double seconds, MediaSession? first, Func<NotchWindow, Action<MediaSession?>, List<(double, Action<NotchWindow>)>> script)
+        {
+            var pill = new Pill();
+            var media = first;
+            void Ask(NotchWindow w) => w.Pill = pill.Update(media, false, new Settings(), DateTimeOffset.Now);
+            var steps = new List<(double, Action<NotchWindow>)>();
+            Take(name, default, seconds, w =>
+            {
+                w.PillSwiped += pill.Dismiss;
+                steps.AddRange(script(w, next => media = next));
+            }, steps, Ask);
+        }
+
+        Playing("药丸-开始放", 10, null, (_, play) =>
+        [
+            (0.5, _ => play(Sample.Song())),
+            (6.0, _ => play(Sample.Song("稻香", "周杰伦"))),
+        ]);
+        Playing("药丸-暂停收走", 11, Sample.Song(), (_, play) => [(1.5, _ => play(Sample.Song(isPlaying: false)))]);
+        Playing("药丸-提醒", 6, Sample.Song(), (_, _) =>
+        [
+            (2.0, w => w.Open(new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now))),
+            (4.0, w => w.Retract()),
+        ]);
+        {
+            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
+            // 提醒药丸 → 鼠标进来长出刻度 → 离开缩回去 → 走完收走。走完要等二十秒。
+        {
+            var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
+            var window = default(NotchWindow);
+            due.Fuse.Finished += () => window!.Retract();
+            Take("提醒药丸", default, 23, w => (window = w).Open(due), [(1.5, _ => due.IsPointed = true), (3.5, _ => due.IsPointed = false)]);
+        }
+        Playing("药丸-播放器", 8, Sample.Song(), (window, _) =>
+            {
+                PlayerPage page = null!;
+                page = new PlayerPage(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
+                page.ListWanted += () => window.Open(new TodayPage(day, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { }) { Media = Sample.Song() });
+                return
+                [
+                    (1.0, w => w.MouseMove(new(w.Width / 2, 16))),
+                    (1.5, w => w.Open(page)),
+                    (3.0, w => w.MouseMove(page.Children[1].TranslatePoint(new(120, 8), w)!.Value)),
+                    (4.0, w =>
+                    {
+                        var at = page.Children[3].TranslatePoint(new(200, 18), w)!.Value;
+                        w.MouseDown(at, MouseButton.Left);
+                        w.MouseUp(at, MouseButton.Left);
+                    }),
+                    (6.0, w => w.Retract()),
+                ];
+            });
+        }
+        // 缩到一半鼠标又回来。
+        {
+            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
+            PlayerPage Page() => new(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
+            Playing("药丸-缩一半又回来", 4, Sample.Song(), (_, _) =>
+            [
+                (0.6, w => w.Open(Page())),
+                (2.0, w => w.Retract()),
+                (2.13, w => w.Open(Page())),
+            ]);
+        }
+        Playing("药丸-歌停了再收卡片", 5, Sample.Song(), (_, play) =>
+        [
+            (1.0, w => w.Open(Pages.Message("没听清", "再说一次"))),
+            (2.0, _ => play(null)),
+            (3.5, w => w.Retract()),
+        ]);
+        Playing("药丸-上滑", 3, Sample.Song(), (_, _) =>
+        [
+            (1.5, w => { for (var i = 0; i < 6; i++) w.MouseWheel(new(w.Width / 2, 16), new(0, -0.16)); }),
+        ]);
+
+        // 做完了不写字。照 Program 里的节拍演：按下，过一会儿换成小药丸，走完收走。
+        {
+            var at = new Event("z", "去洗鼻子", Sample.Now.Date.AddHours(17).AddMinutes(8)) { Kind = Kind.Event };
+            var other = new Event("y", "取快递", Sample.Now.Date.AddDays(1).AddHours(17));
+            void Wrap(NotchWindow w, DoneKind kind)
+            {
+                var done = new DonePage(kind);
+                done.Finished += () => { if (w.Page == done) w.Retract(); };
+                w.Open(done);
+            }
+            foreach (var (name, changes, kind) in new (string, Change[], DoneKind)[]
+            {
+                ("做完-改好了", [new(at, at with { Start = at.Start.AddMinutes(15) })], DoneKind.Changed),
+                ("做完-取消了", [new(at, null), new(other, null)], DoneKind.Removed),
+            })
+            {
+                var confirm = new ConfirmPage(changes, Sample.Now);
+                Playing(name, 3.6, Sample.Song(), (_, _) =>
+                [
+                    (0.4, w => w.Open(confirm)),
+                    (1.2, _ => confirm.Answer(true)),
+                    (1.56, w => Wrap(w, kind)),
+                ]);
+            }
+            {
+                Control page = null!;
+                page = Pages.Saved([other with { Location = "菜鸟驿站" }], [], null, Sample.Now, _ => ((Capsule)page).Unwind());
+                Playing("做完-撤销了", 3, Sample.Song(), (_, _) =>
+                [
+                    (0.4, w => w.Open(page)),
+                    (1.2, w =>
+                    {
+                        var button = page.GetVisualDescendants().OfType<Border>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "撤销");
+                        var point = button.TranslatePoint(new(16, 16), w)!.Value;
+                        w.MouseDown(point, MouseButton.Left);
+                        w.MouseUp(point, MouseButton.Left);
+                    }),
+                    (1.52, w => Wrap(w, DoneKind.Undone)),
+                ]);
+            }
+            {
+                var confirm = new ConfirmPage([new(at, at with { Start = at.Start.AddMinutes(15) })], Sample.Now);
+                Playing("做完-半路说话", 3.6, Sample.Song(), (_, _) =>
+                [
+                    (0.4, w => w.Open(confirm)),
+                    (1.2, _ => confirm.Answer(true)),
+                    (1.56, w => Wrap(w, DoneKind.Changed)),
+                    (2.0, w => w.Open(Pages.Listening(out _))),
+                ]);
+            }
+        }
+
         // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算；提醒和清单横着滑归页面。
-        static void CheckSwipe()
+        void CheckSwipe()
         {
             var window = new NotchWindow(new Nowhere(new(179, 32)));
             var count = 0;
@@ -125,6 +254,49 @@ static class Film
             Check("提醒上滚轮", (After(0, -1, 1), After(0, -1, 1), After(0, 1, 1)), ((0, 1), (0, 1), (0, 1)));
             Due(Kind.Event);
             Check("日程不理横滑", After(0.3, 0, 6), (0, 0));
+
+            var floating = new NotchWindow(new Nowhere(default));
+            var (cards, pills) = (0, 0);
+            floating.PillSwiped += () => pills++;
+            floating.SwipedUp += () => { cards++; floating.Retract(); };
+            floating.Pill = new(PillState.Playing, false, Sample.Song());
+            floating.Open(Pages.Message("取快递"));
+            void Scroll(double x, double y, int times)
+            {
+                Thread.Sleep(300);
+                for (var i = 0; i < times; i++) floating.MouseWheel(new(floating.Width / 2, 16), new(x, y));
+                Dispatcher.UIThread.RunJobs();
+            }
+            Scroll(0, -0.16, 20);
+            Check("长长一下上滑只收一层", (cards, pills), (1, 0));
+            Scroll(0, -0.16, 6);
+            Check("再滑一下收药丸", (cards, pills), (1, 1));
+
+            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
+            foreach (var (name, y) in new[] { ("播放器滚轮往下到清单", -1.0), ("播放器两指下滑到清单", 0.2) })
+            {
+                var page = new PlayerPage(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
+                var lists = 0;
+                page.ListWanted += () => lists++;
+                floating.Open(page);
+                Dispatcher.UIThread.RunJobs();
+                Scroll(0.3, -0.01, 8);
+                var sideways = lists;
+                Scroll(0, y, 8);
+                Check(name, (sideways, lists, cards), (0, 1, 1));
+            }
+            floating.Retract();
+            floating.Pill = new(PillState.Playing, false, Sample.Song());
+            for (var i = 0; i < 20; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+            var opened = 0;
+            floating.PillOpened += () => opened++;
+            var middle = new Avalonia.Point(floating.Width / 2, 16);
+            floating.MouseDown(middle, MouseButton.Left);
+            floating.MouseUp(middle, MouseButton.Left);
+            Check("点药丸马上打开", opened, 1);
+            Scroll(0, 0.16, 8);
+            Check("药丸上往下拉打开", opened, 2);
+            floating.Hide();
             window.Hide();
         }
 
@@ -140,11 +312,12 @@ static class Film
             ]);
         }
 
-        void Take(string name, Avalonia.Size notch, double seconds, Action<NotchWindow> open, List<(double At, Action<NotchWindow> Do)> script)
+        void Take(string name, Avalonia.Size notch, double seconds, Action<NotchWindow> open, List<(double At, Action<NotchWindow> Do)> script,
+            Action<NotchWindow>? tick = null)
         {
             if (only is not null && only != name) return;
             var to = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
-            var window = new NotchWindow(new Nowhere(notch)) { Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)) };
+            var window = new NotchWindow(new Nowhere(notch));
             open(window);
             var clock = Stopwatch.StartNew();
             var step = 0;
@@ -154,35 +327,56 @@ static class Film
                 Dispatcher.UIThread.RunJobs();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Dispatcher.UIThread.RunJobs();
-                using (var frame = window.CaptureRenderedFrame())
-                using (var file = File.Create(Path.Combine(to, $"{i:0000}.png"))) frame?.Save(file, new PngBitmapEncoderOptions());
-                var left = (i + 1) * 40 - clock.ElapsedMilliseconds;
+                tick?.Invoke(window);
+                using (var frame = Desk(window))
+                using (var file = File.Create(Path.Combine(to, $"{i:0000}.png"))) frame.Save(file, new PngBitmapEncoderOptions());
+                var left = (i + 1) * 30 - clock.ElapsedMilliseconds;
                 if (left > 0) Thread.Sleep((int)left);
             }
             window.Hide();
         }
     }
 
-    private sealed class Nowhere(Avalonia.Size notch) : IDesktop
+    /// 把窗口按它在屏幕上的位置贴到一张固定的桌面上，位置和大小跳没跳才看得出来。
+    public static RenderTargetBitmap Desk(Window window)
     {
-        public (double X, double Y) Cursor => (-1, -1);
-        public TimeSpan Idle => default;
-        public bool IsFullscreen => false;
-        public Avalonia.Size Notch => notch;
-        public string TalkKey => "Ctrl + L";
-        public Microphone Microphone() => new FakeMicrophone([]);
-        public double Top => 0;
-        public bool WaitsForAnswer { set { } }
-        public event Action<bool>? Answered { add { } remove { } }
-        public ISpeaker Speaker { get; } = new Mute();
-        public bool HasWindow { set { } }
-        public Touch Touch => Touch.Unknown;
-        public event Action? TouchEnded { add { } remove { } }
-        public bool? StartsWithSystem { get => null; set { } }
-        public event Action? TalkStarted { add { } remove { } }
-        public event Action? TalkEnded { add { } remove { } }
-        public event Action? TalkCancelled { add { } remove { } }
-        public void Prepare(Window window) { }
-        public void Dispose() { }
+        const int width = 440, height = 420;
+        var desk = new RenderTargetBitmap(new PixelSize(width, height));
+        using var c = desk.CreateDrawingContext();
+        c.FillRectangle(new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)), new Rect(0, 0, width, height));
+        if (!window.IsVisible || window.Screens.Primary is not { } screen) return desk;
+        // 无头画的时候透明的地方是白的，垫成桌面的颜色。
+        window.Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180));
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+        using var frame = window.CaptureRenderedFrame();
+        if (frame is null) return desk;
+        var left = window.Position.X - (screen.Bounds.X + screen.Bounds.Width / 2 - width / 2);
+        c.DrawImage(frame, new Rect(left, window.Position.Y - screen.Bounds.Y, frame.Size.Width, frame.Size.Height));
+        return desk;
     }
+}
+
+sealed class Nowhere(Avalonia.Size notch) : IDesktop
+{
+    public (double X, double Y) Cursor => (-1, -1);
+    public TimeSpan Idle => default;
+    public bool IsFullscreen => false;
+    public Avalonia.Size Notch => notch;
+    public string TalkKey => "Ctrl + L";
+    public Microphone Microphone() => new FakeMicrophone([]);
+    public double Top => 0;
+    public bool WaitsForAnswer { set { } }
+    public event Action<bool>? Answered { add { } remove { } }
+    public ISpeaker Speaker { get; } = new Mute();
+    public bool HasWindow { set { } }
+    public Touch Touch => Touch.Unknown;
+    public event Action? TouchEnded { add { } remove { } }
+    public bool? StartsWithSystem { get => null; set { } }
+    public event Action? TalkStarted { add { } remove { } }
+    public event Action? TalkEnded { add { } remove { } }
+    public event Action? TalkCancelled { add { } remove { } }
+    public void Prepare(Window window) { }
+    public void Dispose() { }
 }

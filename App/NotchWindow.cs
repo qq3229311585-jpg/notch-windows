@@ -10,34 +10,65 @@ using Notch.Platform;
 
 namespace Notch;
 
-/// 那块黑的。有真刘海就从刘海里长出来、缩回去；没有就平常藏在屏幕上边外面，有事滑下来。
+/// 那块黑的。平常是浮在屏幕顶上的药丸，有事长成卡片；贴着真刘海时从刘海里长出来、缩回去。
 public sealed class NotchWindow : Window
 {
-    public const double OpenWidth = 364, Side = 22, RestWidth = 180, RestHeight = 26;
-    private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(380);
+    public const double OpenWidth = 364, Side = 20;
+    /// 离屏幕顶上多远。
+    public const double Gap = 6;
+    /// 屏幕顶上没东西时，鼠标顶到中间这么宽也算。
+    private const double StripWidth = 180;
+    private const double CardRadius = 32;
+    /// 走的字淡掉要这么久。
+    private static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(90);
 
     private const double ListenWidth = 200;
 
     // 黑块和里面的字分开放：黑块自己变大变小，字不跟着挤。
     private readonly Blob shape;
-    private readonly Border host = new() { Width = OpenWidth, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
-    private readonly Handover handover = new();
+    private readonly Border host = new() { Width = OpenWidth };
+    private readonly Handover handover = new() { Width = OpenWidth };
+    private readonly PillFace face = new() { IsHitTestVisible = false, Opacity = 0 };
+    /// 走开的旧页面，淡掉就扔。
+    private readonly Border gone = new() { Width = OpenWidth, IsHitTestVisible = false };
+    private readonly Flight flight = new() { Width = OpenWidth };
+    private readonly Stage stage;
     private readonly Panel all = new();
     private readonly IDesktop desktop;
-    private DispatcherTimer? closing;
+    /// 整块正在收走。
+    private bool isLeaving;
+    /// 药丸里的东西是不是跟着黑块的两头走。
+    private bool isFollowing;
+    /// 掉下来、收上去的时候窗口要往上伸到屏幕边，不然会被切掉。
+    private bool isLifted;
+    private PillLook rest = new(PillState.Hidden);
     /// 真刘海的大小，每次打开时量。
     private Size notch;
-    /// 两边多留一点：往外撇的角和弹的那一下都要地方。
-    private readonly double margin;
     private bool isPrepared;
-    private bool staysVisible;
 
     public bool IsOpen { get; private set; }
     /// 正在听或者正在查。
     public bool IsBusy => host.Child is Voice;
+    /// 正开着的那一页。
+    public Control? Page => IsOpen ? host.Child : null;
+    /// 药丸正露着，点它、往下拉都能打开。
+    public bool HasPill => !IsOpen && !isLeaving && IsVisible && notch.Height == 0 && rest.State != PillState.Hidden;
+    /// 在药丸上点了一下，或者往下拉。
+    public event Action? PillOpened;
+    private bool isPressed;
+    /// 进度条拖着的时候鼠标常会滑出去。
+    public bool IsDragging => IsOpen && host.Child is PlayerPage { IsDragging: true };
+    /// 药丸里的东西正在按时重画。查的时候用。
+    public bool IsTicking => face.IsTicking;
+    /// 黑块停稳时多大。查的时候用。
+    public Size Black => shape.Target;
     /// 两根手指在弹窗上往上滑，意思是先收起来。
     public event Action? SwipedUp;
-    private double swiped;
+    /// 在药丸上往上滑。
+    public event Action? PillSwiped;
+    private double swiped, pulled;
+    /// 这一次滑动已经办过事了，剩下的惯性不再算。
+    private bool isUsed;
     private Vector moved;
     /// 这一次滑动认的是哪个方向，开头定了就不变。
     private bool? isSideways;
@@ -50,7 +81,6 @@ public sealed class NotchWindow : Window
     {
         this.desktop = desktop;
         notch = desktop.Notch;
-        margin = notch.Height > 0 ? 24 : 0;
         shape = new Blob { Flare = notch.Height > 0 ? 7 : 0 };
         Title = "Notch";
         WindowDecorations = WindowDecorations.None;
@@ -60,18 +90,18 @@ public sealed class NotchWindow : Window
         ShowInTaskbar = false;
         ShowActivated = false;
         CanResize = false;
-        SizeToContent = SizeToContent.Height;
-        Width = OpenWidth + margin * 2;
         FontFamily = new FontFamily("Microsoft YaHei UI, PingFang SC, sans-serif");
-        all.Transitions = [new TransformOperationsTransition
-        {
-            Property = RenderTransformProperty, Duration = Slide, Easing = new CubicEaseOut(),
-        }];
         all.Children.Add(shape);
-        all.Children.Add(host);
-        all.Children.Add(handover);
+        // 整颗药丸都能点，不只是字那一块。
+        host.Background = Brushes.Transparent;
+        host.PointerReleased += (_, e) => (host.Child as IShaped)?.Click();
+        stage = new Stage { Children = { face, gone, host, handover, flight } };
+        all.Children.Add(stage);
         // 字换行变高了，黑块跟着变。
-        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Follow(e.NewSize.Height); };
+        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice and not IShaped) shape.Follow(e.NewSize.Height); };
+        shape.Reframed += Fit;
+        shape.Stepped += Step;
+        shape.Rested += Rested;
         Content = all;
         PointerWheelChanged += (_, e) =>
         {
@@ -79,8 +109,69 @@ public sealed class NotchWindow : Window
             // 用系统记的时间：软件卡一下时几下会一起到，照收到的时间算会认错。
             Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp), desktop.Touch);
         };
+        // 按下时还是药丸才算点药丸，免得点掉卡片的那一下接着又打开。
+        PointerPressed += (_, _) => isPressed = HasPill;
+        PointerReleased += (_, _) => { if (isPressed && HasPill) PillOpened?.Invoke(); isPressed = false; };
         desktop.TouchEnded += () => (host.Child as ITurnable)?.Release();
         SizeChanged += (_, _) => Place();
+    }
+
+    /// 里面几层都按自己的宽摆在正中间，窗口比它们窄的时候两边伸出去，不挤。
+    private sealed class Stage : Panel
+    {
+        protected override Size MeasureOverride(Size available)
+        {
+            foreach (var child in Children) child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return default;
+        }
+
+        protected override Size ArrangeOverride(Size final)
+        {
+            foreach (var child in Children)
+                child.Arrange(new Rect((final.Width - child.Width) / 2, 0, child.Width, child is Handover or Flight ? final.Height : child.DesiredSize.Height));
+            return final;
+        }
+    }
+
+    /// 窗口只跟黑块一样大，不能有看不见的地方挡住别的软件。
+    private void Fit()
+    {
+        var room = shape.Room;
+        var lift = isLifted && notch.Height == 0 ? Gap : 0;
+        // 贴着真刘海时照旧一样宽，两边给往外撇的角留地方。
+        Width = notch.Height > 0 ? OpenWidth + 48 : room.Width;
+        Height = room.Height + lift;
+        all.Margin = new Thickness(0, lift, 0, 0);
+        Trim();
+        Place();
+    }
+
+    private void Step()
+    {
+        face.Width = isFollowing ? shape.Now.Width : shape.Target.Width;
+        face.Height = isFollowing ? Math.Min(shape.Now.Height, shape.Target.Height) : shape.Target.Height;
+        Trim();
+        // 圆点一直在黑块正中间，黑块还没缩完时也是。
+        if (host.Child is DonePage done && notch.Height == 0)
+            done.RenderTransform = new TranslateTransform(0, Math.Max(0, (shape.Now.Height - done.Height) / 2));
+        // 从上面掉下来时一边变大一边变实。
+        var there = Math.Clamp(1 + shape.Top / Blob.Above, 0, 1);
+        all.RenderTransform = shape.Top == 0 ? null : TransformOperations.Parse(
+            FormattableString.Invariant($"translateY({shape.Top:0.##}px) scale({0.6 + 0.4 * there:0.###})"));
+        all.Opacity = there;
+    }
+
+    /// 黑块还没长到的地方，里面的东西不露出来。
+    private void Trim() => stage.Clip = shape.Outline(double.IsNaN(Width) ? OpenWidth : Width);
+
+    private void Rested()
+    {
+        if (isLeaving || (!IsOpen && notch.Height > 0)) Gone();
+        else if (isLifted && shape.Top == 0)
+        {
+            isLifted = false;
+            Fit();
+        }
     }
 
     private void Wheel(Vector delta, TimeSpan at, Touch touch)
@@ -90,14 +181,17 @@ public sealed class NotchWindow : Window
         if (now - lastSwipe > TimeSpan.FromMilliseconds(250) || touch == Touch.Began)
         {
             hasBegun = touch == Touch.Began;
-            (swiped, moved, isSideways) = (0, default, null);
+            (swiped, pulled, moved, isSideways, isUsed) = (0, 0, default, null, false);
             // 鼠标滚轮一下是整整一格，触摸板是一点一点的。
             isWheel = delta.X == 0 && Math.Abs(delta.Y) >= 1 && delta.Y == Math.Floor(delta.Y);
         }
         lastSwipe = now;
-        var page = host.Child as ITurnable;
+        if (isUsed) return;
+        var page = IsOpen ? host.Child : null;
+        var turnable = page as ITurnable;
         // 滚轮往下是往后。
-        if (isWheel && page?.Turn(-delta.Y, at, touch) == true) return;
+        if (isWheel && turnable?.Turn(-delta.Y, at, touch) == true) return;
+        if (isWheel && delta.Y < 0 && page is IPullable below) { isUsed = true; below.Pull(); return; }
         if (isSideways is null)
         {
             moved += delta;
@@ -107,40 +201,47 @@ public sealed class NotchWindow : Window
             // 头几下攒着认方向，手指放上来那一下要补给页面。
             if (hasBegun) touch = Touch.Began;
         }
-        if (isSideways == true) { page?.Turn(delta.X * page.Rightward, at, touch); return; }
+        if (isSideways == true) { turnable?.Turn(delta.X * turnable.Rightward, at, touch); return; }
         // 手指往上，内容跟着往上，这个数是负的。
         swiped = Math.Min(0, swiped + delta.Y);
-        if (swiped > -SwipeLength || !IsOpen) return;
-        swiped = 0;
-        SwipedUp?.Invoke();
+        pulled = Math.Max(0, pulled + delta.Y);
+        if (!isWheel && pulled > SwipeLength && page is IPullable pullable) { isUsed = true; pullable.Pull(); return; }
+        if (!isWheel && pulled > SwipeLength && HasPill) { isUsed = true; PillOpened?.Invoke(); return; }
+        if (swiped > -SwipeLength) return;
+        if (IsOpen) { isUsed = true; SwipedUp?.Invoke(); }
+        else if (notch.Height == 0 && rest.State is PillState.Playing or PillState.Paused) { isUsed = true; PillSwiped?.Invoke(); }
     }
 
-    /// 平常露不露一小块。
-    public bool StaysVisible
+    /// 歇着的时候该是什么样。弹窗开着时先记下，收的时候按最新的来。
+    public PillLook Pill
     {
-        get => staysVisible;
         set
         {
-            staysVisible = value;
-            if (!IsOpen) Rest();
+            if (value == rest) return;
+            rest = value;
+            if (!IsOpen) Settle();
         }
     }
 
     public void Open(Control page)
     {
-        closing?.Stop();
-        closing = null;
         var wasOpen = IsOpen;
-        var before = host.Child as Voice;
+        var old = host.Child;
+        var before = old as Voice;
+        var beadTop = host.Padding.Top;
+        var art = CoverNow();
+        var start = art is null ? null : flight.Where(art);
         IsOpen = true;
         if (!wasOpen) (notch, reach) = (desktop.Notch, 0);
         var grows = notch.Height > 0;
-        Width = OpenWidth + margin * 2;
-        var top = grows ? notch.Height + 10 : 20;
-        host.Padding = new Thickness(Side, top, Side, page is Voice ? 16 : 20);
+        // 屏幕上已经有东西了，就从它现在的大小长过去。
+        var isThere = IsVisible;
+        var isArriving = !grows && (!isThere || isLeaving);
+        // 换成别的内容：旧的先淡掉。圆点交给卡片那一下有它自己的动画。
+        if (old != page && before is null && isThere) Ghost(page is DonePage ? Fade + TimeSpan.FromMilliseconds(20) : Fade);
         host.Child = page;
-        host.Measure(new Size(OpenWidth, double.PositiveInfinity));
-        var size = new Size(OpenWidth, host.DesiredSize.Height);
+        var (size, radius) = Measured(page);
+        var top = host.Padding.Top;
         if (page is Voice voice)
         {
             var width = grows ? notch.Width + 36 : ListenWidth;
@@ -148,29 +249,117 @@ public sealed class NotchWindow : Window
             voice.Floor = size.Height - top;
             voice.Shaped += shape.Sag;
         }
+        if (page is IShaped shaped) shaped.Reshaped += () => Reshape(page);
+        HideFace();
         // 从真刘海那么大开始长。正往回缩的时候又打开，就从缩到的地方接着长。
-        if (grows && !IsVisible) shape.Resize(notch, NotchRadius, animated: false);
+        if (grows && !isThere) shape.Resize(notch, NotchRadius, animated: false);
         var isHanded = before?.IsFinished == true && page is not Voice;
-        // 本来就开着，就从现在的大小长过去；刚滑下来的，直接是该有的大小。
-        shape.Resize(size, 24, animated: wasOpen || grows, isHanded ? Blob.Handed : null);
+        shape.Resize(size, radius, animated: isThere || grows, isHanded: isHanded);
         handover.Stop();
-        if (wasOpen || grows)
+        if (isThere || grows)
         {
-            if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point(margin + (OpenWidth - before.Width) / 2, top),
-                before.Bead.Radius, line: page is ConfirmPage ? size.Height - host.Padding.Bottom - 1 : top - 8, floor: size.Height);
-            if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 560 : 190));
+            // 横线：药丸落在正中间，卡片落在字上面，要点头的落在底下当倒计时。
+            var isPill = page is IShaped && host.Padding.Left == 18;
+            var line = page is ConfirmPage ? size.Height - host.Padding.Bottom - 1 : isPill ? size.Height / 2 : top - 8;
+            // 横坐标照中线算，跟留白多少无关。
+            if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point((OpenWidth - before.Width) / 2, beadTop),
+                before.Bead.Radius, line, size.Width - (isPill ? 36 : Side * 2), floor: size.Height, isPill);
+            // 圆点和勾自己会动，不用浮上来。
+            if (page is DonePage) page.Opacity = 1;
+            // 换下来的也是圆点时接着画，别的换成圆点照样等黑块长一下，不然会切掉一截。
+            else if (page is not Voice || before is null) _ = Appear(page, // 封面正从药丸里长大，会从字上面过去，字等它让开。
+                TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : start is not null && page is IHasCover ? 190 : 60));
         }
-        if (wasOpen) return;
-        if (!staysVisible) Move(grows ? "translateY(0px)" : "translateY(-240px)", animated: false);
-        Reveal();
-        if (!grows) Dispatcher.UIThread.Post(() => Move("translateY(0px)", animated: true), DispatcherPriority.Background);
+        if (isArriving) Enter();
+        else if (grows) Reveal();
+        Fly(art, start);
+    }
+
+    /// 现在屏幕上的那张封面。
+    private Border? CoverNow() => IsOpen ? (host.Child as IHasCover)?.Cover : IsVisible && face.Opacity > 0 ? face.Cover : null;
+
+    /// 新的样子里也有封面，就让它从原来的地方挪过去。
+    private void Fly(Border? old, (Point At, double Side, double Radius)? start)
+    {
+        if (IsVisible) UpdateLayout();
+        var target = IsOpen ? (host.Child as IHasCover)?.Cover : face.Cover;
+        if (old is null || start is not { } from || target is null || target == old) { flight.Land(); return; }
+        flight.Go(from, old, target);
+    }
+
+    /// 旧页面原地淡掉。
+    private void Ghost(TimeSpan over)
+    {
+        var old = host.Child;
+        if (old is null) return;
+        host.Child = null;
+        gone.Child = null;
+        (gone.Width, gone.Padding, gone.Child) = (host.Width, host.Padding, old);
+        gone.Transitions = null;
+        gone.Opacity = 1;
+        Dim(gone, 0, (int)over.TotalMilliseconds, 0);
+        After(over + TimeSpan.FromMilliseconds(30), () => { if (gone.Child == old) gone.Child = null; });
+    }
+
+    /// 页面放进去有多大。内容少的是药丸，宽跟着字走；别的是卡片。
+    private (Size, double Radius) Measured(Control page)
+    {
+        if (page is DonePage done)
+        {
+            var size = notch.Height > 0 ? new Size(notch.Width + 36, notch.Height + done.Height) : new Size(done.Width, done.Height);
+            host.Width = size.Width;
+            host.Padding = new Thickness(0, size.Height - done.Height, 0, 0);
+            host.Measure(size);
+            return (size, notch.Height > 0 ? 24 : size.Height / 2);
+        }
+        if (page is IShaped shaped && notch.Height == 0)
+        {
+            host.Padding = default;
+            page.Measure(Size.Infinity);
+            var natural = Math.Ceiling(page.DesiredSize.Width) + 36;
+            // 取双数，居中时两边一样。
+            natural += natural % 2;
+            if (natural <= OpenWidth || !shaped.Wraps)
+            {
+                var width = Math.Clamp(natural, shaped.LeastWidth, OpenWidth);
+                host.Width = width;
+                host.Padding = new Thickness(18, 0);
+                host.Measure(new Size(width, double.PositiveInfinity));
+                var content = page.DesiredSize.Height;
+                // 一行高 48，两行 60，再多就是卡片了。
+                var inner = content - shaped.Extra;
+                if (inner <= 56)
+                {
+                    var above = ((inner <= 36 ? 48 : 60) - inner) / 2;
+                    var below = shaped.Extra > 0 ? 18 : above;
+                    host.Padding = new Thickness(18, above, 18, below);
+                    var height = above + content + below;
+                    return (new Size(width, height), shaped.Extra > 0 ? CardRadius : height / 2);
+                }
+            }
+        }
+        host.Width = OpenWidth;
+        host.Padding = new Thickness(Side, notch.Height > 0 ? notch.Height + 10 : 20, Side, page is Voice ? 16 : 20);
+        host.Measure(new Size(OpenWidth, double.PositiveInfinity));
+        return (new Size(OpenWidth, host.DesiredSize.Height), notch.Height > 0 ? 24 : CardRadius);
+    }
+
+    /// 药丸长出刻度、缩回去。
+    private void Reshape(Control page)
+    {
+        if (!IsOpen || host.Child != page) return;
+        // 里面刚变高，排版还没跟上，量之前先作废旧的。
+        page.InvalidateMeasure();
+        host.InvalidateMeasure();
+        var (size, radius) = Measured(page);
+        shape.Resize(size, radius, animated: true, isTweak: true);
     }
 
     private const double NotchRadius = 10;
     /// 滑多长才算，碰到一点不算。
     private const double SwipeLength = 0.7;
 
-    /// 黑块先长开，字再从下面一点浮上来。刚收尾时多等一下，让横线先升上去，不压着字。
+    /// 黑块一动起来，字就从下面一点浮上来。刚收尾时多等一下，让横线先升上去，不压着字。
     private static async Task Appear(Control part, TimeSpan delay)
     {
         KeyFrame At(double cue, double opacity, double y) => new()
@@ -181,8 +370,8 @@ public sealed class NotchWindow : Window
         part.Opacity = 0;
         await new Animation
         {
-            Delay = delay, Duration = TimeSpan.FromMilliseconds(320), FillMode = FillMode.Both, Easing = new CubicEaseOut(),
-            Children = { At(0, 0, 8), At(1, 1, 0) },
+            Delay = delay, Duration = TimeSpan.FromMilliseconds(200), FillMode = FillMode.Both, Easing = new CubicEaseOut(),
+            Children = { At(0, 0, 4), At(1, 1, 0) },
         }.RunAsync(part);
         part.Opacity = 1;
     }
@@ -201,54 +390,104 @@ public sealed class NotchWindow : Window
     public void Retract()
     {
         if (!IsOpen) return;
+        var art = CoverNow();
+        var start = art is null ? null : flight.Where(art);
         IsOpen = false;
-        if (notch.Height > 0)
+        handover.Stop();
+        if (notch.Height == 0 && rest.State == PillState.Hidden) { flight.Land(); Leave(); return; }
+        // 字先淡掉，黑块同时缩回刘海或者药丸；还没缩到的地方裁掉。
+        Ghost(Fade);
+        host.Padding = default;
+        if (notch.Height > 0) shape.Resize(notch, NotchRadius, animated: true);
+        else
         {
-            handover.Stop();
-            _ = ShrinkAsync(host.Child);
+            ShowPill();
+            Fly(art, start);
         }
-        else Move("translateY(-240px)", animated: true);
-        closing = new DispatcherTimer { Interval = notch.Height > 0 ? Fade + Blob.Length : Slide };
-        closing.Tick += (_, _) =>
-        {
-            closing?.Stop();
-            closing = null;
-            Rest();
-        };
-        closing.Start();
     }
 
-    private static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(90);
-
-    /// 字先没，黑块再缩回刘海里，不然字会露在外面。
-    private async Task ShrinkAsync(Control? page)
+    private static DispatcherTimer After(TimeSpan delay, Action run)
     {
-        if (page is not null) await Vanish(page);
-        // 等的这一下又打开了，就不缩了。
-        if (!IsOpen) shape.Resize(notch, NotchRadius, animated: true);
+        var timer = new DispatcherTimer { Interval = delay };
+        timer.Tick += (_, _) => { timer.Stop(); run(); };
+        timer.Start();
+        return timer;
     }
 
-    private static Task Vanish(Control page) => new Animation
+    /// 没有卡片时的样子。
+    private void Settle()
     {
-        Duration = Fade, FillMode = FillMode.Forward,
-        Children =
-        {
-            new KeyFrame { Cue = new Cue(0), Setters = { new Avalonia.Styling.Setter(OpacityProperty, 1.0) } },
-            new KeyFrame { Cue = new Cue(1), Setters = { new Avalonia.Styling.Setter(OpacityProperty, 0.0) } },
-        },
-    }.RunAsync(page);
+        // 有真刘海时它本来就在那，不用另外露药丸。
+        if (notch.Height > 0) return;
+        if (rest.State == PillState.Hidden) { if (IsVisible) Leave(); return; }
+        var isArriving = !IsVisible || isLeaving;
+        ShowPill();
+        if (isArriving) Enter();
+    }
 
-    private void Rest()
+    private void ShowPill()
     {
         host.Child = null;
         host.Padding = default;
         handover.Stop();
-        // 真刘海本来就在那，不用再露一块。
-        if (!staysVisible || notch.Height > 0) { Hide(); return; }
-        Width = RestWidth;
-        shape.Resize(new Size(RestWidth, RestHeight), 12, animated: false);
-        Move("translateY(0px)", animated: true);
+        // 本来就是药丸，里面的东西跟着两头挪；从卡片缩回来的就直接摆在该在的地方。
+        isFollowing = face.Opacity > 0 && IsVisible && !isLeaving;
+        var isTweak = isFollowing;
+        face.Show(rest);
+        var size = face.SizeFor(rest);
+        shape.Resize(size, size.Height / 2, animated: IsVisible, isTweak);
+        Step();
+        Dim(face, 1, 200, IsVisible ? 60 : 0);
+        face.IsLive = true;
+    }
+
+    private void HideFace()
+    {
+        face.IsLive = false;
+        Dim(face, 0, 90, 0);
+    }
+
+    private static void Dim(Control part, double to, int milliseconds, int delay)
+    {
+        if (part.Opacity == to) return;
+        part.Transitions = [new DoubleTransition
+        {
+            Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(milliseconds), Delay = TimeSpan.FromMilliseconds(delay),
+        }];
+        part.Opacity = to;
+    }
+
+    /// 从上面 40 落下来。
+    private void Enter()
+    {
+        if (!IsVisible) shape.Lift();
+        isLeaving = false;
+        isLifted = true;
+        Fit();
         Reveal();
+        shape.Fall(away: false);
+    }
+
+    private void Leave()
+    {
+        if (!IsVisible || isLeaving) return;
+        face.IsLive = false;
+        isLeaving = true;
+        isLifted = true;
+        Fit();
+        shape.Fall(away: true);
+    }
+
+    private void Gone()
+    {
+        isLeaving = false;
+        host.Child = null;
+        host.Padding = default;
+        handover.Stop();
+        flight.Land();
+        HideFace();
+        Hide();
+        isLifted = false;
     }
 
     private void Reveal()
@@ -259,20 +498,13 @@ public sealed class NotchWindow : Window
         Place();
     }
 
-    private void Move(string where, bool animated)
-    {
-        var transitions = all.Transitions;
-        if (!animated) all.Transitions = null;
-        all.RenderTransform = TransformOperations.Parse(where);
-        if (!animated) all.Transitions = transitions;
-    }
-
     /// 主屏幕最上面正中间。
     private void Place()
     {
         if (Screens.Primary is not { } screen) return;
-        var width = (int)(Width * (OperatingSystem.IsMacOS() ? 1 : screen.Scaling));
-        Position = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - width) / 2, screen.Bounds.Y + (int)desktop.Top);
+        var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
+        var top = desktop.Top + (notch.Height > 0 || isLifted ? 0 : Gap);
+        Position = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - (int)(Width * scale)) / 2, screen.Bounds.Y + (int)(top * scale));
     }
 
     private static int ScreenWidth(Avalonia.Platform.Screen screen) => screen.Bounds.Width;
@@ -284,11 +516,14 @@ public sealed class NotchWindow : Window
         var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
         var x = Math.Abs(cursor.X - (screen.Bounds.X + ScreenWidth(screen) / 2.0));
         var y = cursor.Y - screen.Bounds.Y - desktop.Top;
-        reach = host.Child is TodayPage ? Math.Max(reach, Bounds.Height) : Bounds.Height;
-        if (IsOpen) return x <= OpenWidth / 2 * scale && y >= 0 && y <= reach * scale;
-        if (notch.Height > 0) return x <= notch.Width / 2 && y >= 0 && y <= notch.Height;
-        var height = staysVisible ? RestHeight * scale : 1;
-        // Mac 上试的时候，顶到菜单栏里也算顶到头了。
-        return x <= RestWidth / 2 * scale && y >= -desktop.Top && y <= height;
+        var size = shape.Target;
+        reach = host.Child is TodayPage or PlayerPage ? Math.Max(reach, size.Height) : size.Height;
+        if (notch.Height > 0)
+            return IsOpen ? x <= OpenWidth / 2 && y >= 0 && y <= reach : x <= notch.Width / 2 && y >= 0 && y <= notch.Height;
+        // 浮着的上面那道缝也算，一直到屏幕边；Mac 上试的时候菜单栏也算。
+        var isAbove = y >= -desktop.Top;
+        if (IsOpen) return isAbove && x <= OpenWidth / 2 * scale && y <= (Gap + reach) * scale;
+        if (rest.State != PillState.Hidden && IsVisible) return isAbove && x <= size.Width / 2 * scale && y <= (Gap + size.Height) * scale;
+        return isAbove && x <= StripWidth / 2 * scale && y <= 1;
     }
 }

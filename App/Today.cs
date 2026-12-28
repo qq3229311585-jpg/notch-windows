@@ -12,20 +12,16 @@ using Notch.Core;
 namespace Notch;
 
 /// 鼠标停在刘海上出来的清单：一天一页，左右滑换天。
-public sealed class TodayPage : StackPanel, ITurnable
+public sealed class TodayPage : StackPanel, ITurnable, IHasCover
 {
     private const int Days = 7, Plenty = 6;
-    /// 鼠标停着的那行，底色往两边多出这么宽。
-    private const double Bleed = 8;
-    /// 三列：钟点、记号、名字。
-    private const double TimeWidth = 46, MarkWidth = 16, Gap = 14, NameLeft = TimeWidth + MarkWidth + Gap * 2;
+    private const double Bleed = EventRows.Bleed, NameLeft = EventRows.NameLeft;
     private static readonly IBrush Quiet = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255));
-    private static readonly IBrush Highlight = new SolidColorBrush(Color.FromArgb(20, 255, 255, 255));
 
     private readonly Agenda agenda;
     private readonly Func<DateTime> clock;
     private readonly string talkKey;
-    private readonly Func<Event, DateTime, Action?> finish;
+    private readonly EventRows lines;
     private readonly Action<MediaCommand> send;
     private readonly Flip flip = new(Days);
     /// body 自己在管高度的动画，左右偏放在它外面。
@@ -39,17 +35,13 @@ public sealed class TodayPage : StackPanel, ITurnable
     private readonly Gliding music = new();
     private Control? current;
     private object[] shownRows = [];
-    /// 刚勾掉、还没收走的，数据里已经没有了，这里先留着。
-    private readonly Dictionary<(string, DateTime), Item> completing = [];
-    private readonly Dictionary<(string, DateTime), (Entry Entry, Row Row)> rows = [];
+    private readonly Dictionary<(string, DateTime), (EventEntry Entry, EventRows.Row Row)> rows = [];
+    public Border? Cover { get; private set; }
     private MediaSession? media;
     private byte[]? cover;
     private Avalonia.Media.Imaging.Bitmap? picture;
-    private Ring? ring;
+    private Arc? ring;
     private object? shownMedia;
-
-    private sealed record Item(Event Event, DateTime At, string Time, bool IsShelved);
-    private sealed record Entry(Item Item, bool IsPast, bool IsNext);
 
     /// 换了一天。
     public event Action<int>? Ticked;
@@ -57,7 +49,12 @@ public sealed class TodayPage : StackPanel, ITurnable
     /// finish 勾掉一件，返回怎么撤销；没存上是 null。
     public TodayPage(Agenda agenda, Func<DateTime> clock, string talkKey, Func<Event, DateTime, Action?> finish, Action<MediaCommand> send)
     {
-        (this.agenda, this.clock, this.talkKey, this.finish, this.send) = (agenda, clock, talkKey, finish, send);
+        (this.agenda, this.clock, this.talkKey, this.send) = (agenda, clock, talkKey, send);
+        lines = new EventRows(clock, finish, gone =>
+        {
+            if (gone is { } key) rows!.Remove(key);
+            Refresh(0);
+        });
         var week = new StackPanel
         {
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -144,12 +141,12 @@ public sealed class TodayPage : StackPanel, ITurnable
     /// 事情或者时间变了。看着的那天、鼠标停的那行、没放完的动画都不动。
     public void Update() => Refresh(0);
 
-    private List<Item> Items(DateTime day, DateTime now)
+    private List<EventItem> Items(DateTime day, DateTime now)
     {
         var isToday = day == now.Date;
-        var items = agenda.Day(day, now).Select(x => new Item(x.Event, x.At, x.At.Date == day ? $"{x.At:HH:mm}" : "之前的", false)).ToList();
-        if (isToday) items.AddRange(agenda.Shelved.Select(e => new Item(e, e.Start, "放着", true)));
-        foreach (var (key, item) in completing)
+        var items = agenda.Day(day, now).Select(x => new EventItem(x.Event, x.At, x.At.Date == day ? $"{x.At:HH:mm}" : "之前的", false)).ToList();
+        if (isToday) items.AddRange(agenda.Shelved.Select(e => new EventItem(e, e.Start, "放着", true)));
+        foreach (var (key, item) in lines.Completing)
             if ((item.IsShelved || item.Time == "之前的" ? isToday : item.At.Date == day) && !items.Any(i => (i.Event.Id, i.At) == key))
                 items.Add(item);
         return [.. items.OrderBy(i => i.IsShelved).ThenBy(i => i.At).ThenBy(i => i.Event.Id)];
@@ -174,7 +171,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         var gone = timed.Where(i => i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
         var kept = items.Where(i => !gone.Contains(i)).ToList();
         var next = timed.FirstOrDefault(i => flip.Index == 0 && i.At >= now);
-        var entries = kept.Select(i => new Entry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, i == next)).ToList();
+        var entries = kept.Select(i => new EventEntry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, i == next)).ToList();
         // 圆点插在过去的和没到的中间。
         var bead = flip.Index == 0 ? entries.Count(e => !e.Item.IsShelved && e.Item.At < now) : -1;
 
@@ -182,7 +179,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         if (direction == 0 && signature.SequenceEqual(shownRows)) { ShowMedia(); return; }
         shownRows = signature;
         // 换了一天，行都重新做，免得带着上回鼠标停过的样子；正在收走的那行留着。
-        if (direction != 0) foreach (var key in rows.Keys.Except(completing.Keys).ToList()) rows.Remove(key);
+        if (direction != 0) foreach (var key in rows.Keys.Except(lines.Completing.Keys).ToList()) rows.Remove(key);
         var height = body.Bounds.Height;
         var page = Page(day, entries, bead);
         if (direction == 0 || current is null)
@@ -223,7 +220,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
     }
 
-    private Control Page(DateTime day, List<Entry> entries, int bead)
+    private Control Page(DateTime day, List<EventEntry> entries, int bead)
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
         var marks = new List<Control>();
@@ -233,13 +230,13 @@ public sealed class TodayPage : StackPanel, ITurnable
             {
                 var now = new Bead();
                 marks.Add(now);
-                stack.Children.Add(Columns(20, null, now, null));
+                stack.Children.Add(EventRows.Columns(20, null, now, null));
             }
             if (i == entries.Count) break;
             var entry = entries[i];
             var key = (entry.Item.Event.Id, entry.Item.At);
             // 同一件事原样留着那一行，鼠标停着的和划到一半的都不重来。
-            var row = rows.TryGetValue(key, out var old) && old.Entry == entry ? old.Row : Build(entry);
+            var row = rows.TryGetValue(key, out var old) && old.Entry == entry ? old.Row : lines.Build(entry);
             rows[key] = (entry, row);
             (row.Parent as Panel)?.Children.Remove(row);
             var isFirstShelved = entry.Item.IsShelved && (i == 0 || !entries[i - 1].Item.IsShelved);
@@ -253,7 +250,7 @@ public sealed class TodayPage : StackPanel, ITurnable
             var nothing = Look.One(isToday ? "今天没别的事" : $"{Event.DayName(day, clock())}没有安排", 15);
             // 别的日子那一页什么记号都没有，字就顶到左边。
             nothing.VerticalAlignment = VerticalAlignment.Center;
-            stack.Children.Add(isToday ? Columns(36, null, new Bead(), nothing) : new Panel { Height = 36, Children = { nothing } });
+            stack.Children.Add(isToday ? EventRows.Columns(36, null, new Bead(), nothing) : new Panel { Height = 36, Children = { nothing } });
             if (isToday)
             {
                 var hint = Look.One($"按住 {talkKey} 说一句");
@@ -262,116 +259,6 @@ public sealed class TodayPage : StackPanel, ITurnable
             }
         }
         return new Panel { Margin = new Thickness(Bleed, 0), VerticalAlignment = VerticalAlignment.Top, Children = { stack, new Thread(stack, marks) } };
-    }
-
-    private static Grid Columns(double height, Control? time, Control? mark, Control? name)
-    {
-        var grid = new Grid { Height = height, ColumnDefinitions = new($"{TimeWidth},{MarkWidth},*"), ColumnSpacing = Gap };
-        Add(time, 0);
-        Add(mark, 1);
-        Add(name, 2);
-        return grid;
-
-        void Add(Control? part, int column)
-        {
-            if (part is null) return;
-            part.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(part, column);
-            grid.Children.Add(part);
-        }
-    }
-
-    /// 清单里的一行：上面是三列，鼠标停上去在下面展开地点和备注。
-    private sealed class Row : Panel
-    {
-        public required Control Mark { get; init; }
-    }
-
-    private Row Build(Entry entry)
-    {
-        var (item, isPast, isNext) = entry;
-        var e = item.Event;
-        var name = new StrikeText(e.Title, 15, isNext);
-        Tick? tick = null;
-        Control mark;
-        if (e.Kind == Kind.Event)
-            mark = new Border { Width = 4, Height = 16, CornerRadius = new CornerRadius(2), Background = Look.Tint, HorizontalAlignment = HorizontalAlignment.Center };
-        else mark = tick = new Tick(item.IsShelved) { HorizontalAlignment = HorizontalAlignment.Center };
-
-        var detail = string.Join(" · ", new[] { e.Location, e.Note }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim().ReplaceLineEndings(" ")));
-        var more = Look.One(detail);
-        more.Margin = new Thickness(NameLeft, -4, 0, 0);
-        more.VerticalAlignment = VerticalAlignment.Top;
-        var fold = Look.Fold(more, 0);
-        var top = Columns(36, Look.One(item.Time), mark, name);
-        var lines = new StackPanel { Children = { top, fold } };
-        var back = new Border { CornerRadius = new CornerRadius(10), Margin = new Thickness(-Bleed, 0) };
-        var whole = new Border { Child = lines, Opacity = isPast ? 0.45 : 1 };
-        var row = new Row { Mark = mark, Background = Brushes.Transparent, Children = { back, whole } };
-        row.PointerEntered += (_, _) =>
-        {
-            back.Background = Highlight;
-            if (detail.Length > 0) (fold.Height, fold.Opacity) = (22, 1);
-        };
-        row.PointerExited += (_, _) =>
-        {
-            back.Background = null;
-            (fold.Height, fold.Opacity) = (0, 0);
-        };
-
-        // 重复的事，还没轮到的那次不能勾，不然前面几次会一起算做完。
-        var isTappable = e.Repeat == Repeat.None || item.At.Date <= clock().Date || item.At == e.Current(clock());
-        if (tick is null || !isTappable) return row;
-        var key = (e.Id, item.At);
-        Action? undo = null;
-        DispatcherTimer? leaving = null;
-        // 点的地方比圆圈大。
-        var hit = new Border
-        {
-            Width = 30, Height = 36, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
-            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(TimeWidth + Gap - 7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
-        };
-        row.Children.Add(hit);
-        hit.PointerReleased += (_, args) =>
-        {
-            args.Handled = true;
-            if (leaving is not null)
-            {
-                leaving.Stop();
-                leaving = null;
-                tick.IsDone = false;
-                name.Restore();
-                undo?.Invoke();
-                completing.Remove(key);
-                Refresh(0);
-                return;
-            }
-            // 先记下这行要留着，存盘的时候清单马上会刷新。
-            completing[key] = item;
-            if ((undo = finish(e, item.At)) is null) { completing.Remove(key); return; }
-            tick.IsDone = true;
-            name.Strike();
-            leaving = new DispatcherTimer { Interval = TimeSpan.FromSeconds(0.9) };
-            leaving.Tick += async (_, _) =>
-            {
-                leaving!.Stop();
-                leaving = null;
-                hit.IsHitTestVisible = false;
-                // 收的时候底色和串着它的线先撤掉，不然会剩半截。
-                back.Background = null;
-                tick.IsLeaving = true;
-                row.Height = row.Bounds.Height;
-                row.ClipToBounds = true;
-                row.Transitions = [Look.Glide(Layoutable.HeightProperty, 200), Look.Glide(Visual.OpacityProperty, 200)];
-                (row.Height, row.Opacity, row.Margin) = (0, 0, default);
-                await Task.Delay(220);
-                completing.Remove(key);
-                rows.Remove(key);
-                Refresh(0);
-            };
-            leaving.Start();
-        };
-        return row;
     }
 
     private void ShowMedia()
@@ -390,9 +277,12 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
         music.Children.Clear();
         ring = null;
+        Cover = null;
+        // 最后一行字上下居中，看着下面会比两边空，让回去一点。
+        Margin = new Thickness(0, 0, 0, media is null ? -8 : 0);
         if (media is null) { music.Glide(height, null); return; }
 
-        var art = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Look.Glass };
+        var art = Cover = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Look.Glass };
         if (picture is not null) art.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
         else art.Child = Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim);
         var words = new StackPanel
@@ -401,7 +291,7 @@ public sealed class TodayPage : StackPanel, ITurnable
             Children = { Look.One(media.Title, 15, color: Look.White), Look.One(media.Artist.Length > 0 ? media.Artist : media.AppName) },
         };
         var pause = Look.Button(media.IsPlaying ? Icon.Pause : Icon.Play, media.IsPlaying ? "暂停" : "播放", () => send(MediaCommand.PlayPause));
-        ring = new Ring { Session = media };
+        ring = new Arc { Session = media };
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
@@ -459,7 +349,7 @@ public sealed class TodayPage : StackPanel, ITurnable
             (Point Center, double Half)? last = null;
             foreach (var mark in marks)
             {
-                if (mark is Tick { IsLeaving: true }) continue;
+                if (mark is EventRows.Tick { IsLeaving: true }) continue;
                 if (mark.TranslatePoint(new Point(mark.Bounds.Width / 2, mark.Bounds.Height / 2), this) is not { } center) continue;
                 var half = mark.Bounds.Height / 2 + 3;
                 if (last is { } from && center.Y - half > from.Center.Y + from.Half)
@@ -486,46 +376,13 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
     }
 
-    /// 能点的圆圈。放着的是虚线。
-    private sealed class Tick : Moving
-    {
-        private readonly bool isDashed;
-        private bool isDone;
-        private double time = 1;
-
-        public Tick(bool isDashed)
-        {
-            this.isDashed = isDashed;
-            Width = Height = 14;
-        }
-
-        public bool IsLeaving { get; set; }
-
-        public bool IsDone
-        {
-            set { isDone = value; time = 0; Wake(); }
-        }
-
-        protected override bool IsMoving => time < 0.3;
-        protected override void Advance(double seconds) => time += seconds;
-
-        public override void Render(DrawingContext c)
-        {
-            var center = new Point(7, 7);
-            var pen = new Pen(Look.Tint, 1.6, isDashed && !isDone ? new DashStyle([1.8, 1.6], 0) : null);
-            c.DrawEllipse(null, pen, center, 6.2, 6.2);
-            var fill = isDone ? 7 * Look.Ease(time / 0.3) : 0;
-            if (fill > 0) c.DrawEllipse(Look.Tint, null, center, fill, fill);
-        }
-    }
-
     /// 暂停按钮外面那圈进度，一秒走一下就够了。
-    private sealed class Ring : Control
+    private sealed class Arc : Control
     {
         private readonly DispatcherTimer second = new() { Interval = TimeSpan.FromSeconds(1) };
         private MediaSession? session;
 
-        public Ring()
+        public Arc()
         {
             IsHitTestVisible = false;
             second.Tick += (_, _) => InvalidateVisual();
@@ -552,18 +409,8 @@ public sealed class TodayPage : StackPanel, ITurnable
         {
             if (session is not { Duration.Ticks: > 0 } s) return;
             var at = s.Position + (s.IsPlaying ? DateTimeOffset.Now - s.At : default);
-            var part = Math.Clamp(at / s.Duration, 0, 0.999);
-            if (part <= 0) return;
-            var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
-            const double radius = 18;
-            Point On(double turn) => center + new Point(Math.Sin(turn * 2 * Math.PI) * radius, -Math.Cos(turn * 2 * Math.PI) * radius);
-            var arc = new StreamGeometry();
-            using (var g = arc.Open())
-            {
-                g.BeginFigure(On(0), false);
-                g.ArcTo(On(part), new Size(radius, radius), 0, part > 0.5, SweepDirection.Clockwise);
-            }
-            c.DrawGeometry(null, new Pen(Look.Tint, 2, lineCap: PenLineCap.Round), arc);
+            var part = at / s.Duration;
+            Notch.Ring.Draw(c, new Point(Bounds.Width / 2, Bounds.Height / 2), 18, part);
         }
     }
 }
