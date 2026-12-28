@@ -14,12 +14,10 @@ public abstract class Microphone : IDisposable
 
     /// 现在的音量，0 到 1。
     public double Level { get; private set; }
-    /// 第一段声音已经进来了，可以开口了。
-    public bool IsLive { get; private set; }
 
     public Task StartAsync()
     {
-        lock (gate) { data = new(); Level = 0; IsLive = false; }
+        lock (gate) { data = new(); Level = 0; }
         return work = Then(work, Open);
     }
 
@@ -27,7 +25,7 @@ public abstract class Microphone : IDisposable
     {
         await Task.Delay(Tail);
         await (work = Then(work, Shut));
-        lock (gate) { Level = 0; IsLive = false; return data.ToArray(); }
+        lock (gate) { Level = 0; return data.ToArray(); }
     }
 
     private static async Task Then(Task before, Action next)
@@ -39,7 +37,7 @@ public abstract class Microphone : IDisposable
     protected void Take(ReadOnlySpan<byte> pcm)
     {
         if (pcm.IsEmpty) return;
-        lock (gate) { data.Write(pcm); Level = Sound.Level(pcm); IsLive = true; }
+        lock (gate) { data.Write(pcm); Level = Sound.Level(pcm); }
     }
 
     /// 开不了就抛 IOException。

@@ -204,33 +204,41 @@ public sealed class FuseLine : Moving
     }
 }
 
-/// 松手以后等结果时怎么动。
-public enum Waiting
+/// 说话和等结果时怎么动。
+public enum Motion
 {
-    /// 收成一个点，转成一圈。
-    Ring,
-    /// 声波落成一排小点，一颗珠子在上面来回滚。
-    Bead,
+    /// 一个圆点：跟着声音变大，松手后左右晃，最后拉成一条横线，卡片从下面出来。
+    Dot,
+    /// 黑块自己往下坠，像被里面那颗圆点压的；松手后来回荡，最后落下来变成卡片。
+    Drop,
 }
 
-/// 说话时是声波，松手后动着等，有结果了变成一个圆圈，再滑去卡片左边。
+/// 说话时跟着声音动，松手后左右晃着等，有结果了回到中间，交给 Handover 收尾。
 public sealed class Voice : Moving
 {
-    private const int Count = 9;
-    private const double Gathering = 0.35;
-    /// 最后变成圆圈要多久。
-    private const double Shut = 0.28;
-    private readonly Waiting style;
-    private double time, shown, gather = -1, finish = -1, angle, sweep = 360, stopped;
-    /// 现在的音量，0 到 1。
-    public double Level { get; set; }
+    /// 回到中间要多久。
+    private const double Back = 0.18;
+    private double shown, gather = -1, finish = -1, stopped;
 
-    public Voice(Waiting style)
+    public Motion Motion { get; }
+    private readonly Notch.Core.Sound.Beat beat = new();
+    /// 去哪看现在的音量，每一帧看一次。
+    public Func<double> Level { get; set; } = () => 0;
+    public bool IsFinished => finish >= 0;
+    /// 黑块要多大、往下坠多少、坠在哪边。只有 Drop 用。
+    public event Action<double, double, double, double>? Shaped;
+    /// 圆点最底下能到哪，从这个控件的顶上算起。黑块没坠的时候的高度，由窗口告诉它。
+    public double Floor { get; set; }
+    /// 圆点现在在哪、多大，收尾从这里接着动。
+    public (Point Center, double Radius) Bead { get; private set; }
+
+    public Voice(Motion motion)
     {
-        this.style = style;
-        Width = Count * 6 - 3;
-        Height = 24;
+        Motion = motion;
+        Width = 160;
+        Height = motion == Motion.Drop ? 36 : 24;
         HorizontalAlignment = HorizontalAlignment.Center;
+        Place();
     }
 
     protected override bool IsMoving => true;
@@ -238,128 +246,169 @@ public sealed class Voice : Moving
     /// 松手了，开始等。
     public void Gather() { if (gather < 0) gather = 0; }
 
-    /// 有结果了。等变成圆圈才返回。
+    /// 有结果了。等圆点回到中间才返回。
     public Task FinishAsync()
     {
-        stopped = Rolling;
+        stopped = Sway;
         finish = 0;
-        return Task.Delay(TimeSpan.FromSeconds(Shut));
+        return Task.Delay(TimeSpan.FromSeconds(Back));
     }
+
+    /// 安静下来的程度：松手后声音那部分慢慢收掉。
+    private double Loud => shown * (gather < 0 ? 1 : 1 - Look.Ease(gather / 0.3));
+
+    private double Sway => gather < 0.15 ? 0
+        : Math.Sin((gather - 0.15) * 5.2) * (Motion == Motion.Dot ? 46 : 42) * Math.Min(1, (gather - 0.15) / 0.3);
 
     protected override void Advance(double seconds)
     {
-        time += seconds;
-        shown += (Level - shown) * Math.Min(1, seconds * 14);
+        shown = beat.Next(gather < 0 ? Level() : 0, seconds);
         if (gather >= 0) gather += seconds;
         if (finish >= 0) finish += seconds;
-        if (gather < Gathering) return;
-        angle += seconds * 400;
-        // 一圈里忽长忽短，看得出在忙；合上时不管多长都补满。
-        var busy = 170 + 110 * Math.Sin((gather - Gathering) * 5 + 1.6);
-        sweep = finish < 0 ? 360 + (busy - 360) * Look.Ease((gather - Gathering) / 0.35) : sweep + (360 - sweep) * Math.Min(1, seconds * 16);
+        Place();
+    }
+
+    private void Place()
+    {
+        var x = finish < 0 ? Sway : stopped * (1 - Look.Ease(finish / Back));
+        if (Motion == Motion.Dot) { Bead = (new Point(Width / 2 + x, 12), 5 + 8 * Loud); return; }
+        var waiting = gather < 0 ? 0 : Look.Ease(gather / 0.3);
+        var bump = 7 + 17 * Loud + 4 * waiting;
+        Shaped?.Invoke(26 * Loud, 4 * Loud, bump, x);
+        Bead = (new Point(Width / 2 + x, Floor + 4 * Loud + bump - 12), 4 + 1.5 * Loud);
     }
 
     public override void Render(DrawingContext c)
     {
-        if (style == Waiting.Bead) { RenderBead(c); return; }
-        var center = new Point(Width / 2, 12);
-        if (gather < Gathering) { RenderBars(c, center, together: Look.Ease(gather / Gathering)); return; }
-        // 点其实是一个很小很粗的圈，慢慢撑开。
-        var grown = Look.Ease((gather - Gathering) / 0.35);
-        var radius = 1.5 + 6.5 * grown;
-        var pen = new Pen(Look.Tint, 3 - grown, lineCap: PenLineCap.Round);
-        if (sweep > 355) { c.DrawEllipse(null, pen, center, radius, radius); return; }
-        Point At(double degrees) => center + new Point(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180)) * radius;
-        var arc = new StreamGeometry();
-        using (var g = arc.Open())
-        {
-            g.BeginFigure(At(angle), false);
-            g.ArcTo(At(angle + sweep), new Size(radius, radius), 0, sweep > 180, SweepDirection.Clockwise);
-            g.EndFigure(false);
-        }
-        c.DrawGeometry(null, pen, arc);
-    }
-
-    /// 声波。together 从 0 到 1，九根往中间收成一个点。
-    private void RenderBars(DrawingContext c, Point center, double together)
-    {
-        for (var i = 0; i < Count; i++)
-        {
-            var height = Bar(i);
-            height += (6 - height) * together;
-            var width = 3 + 3 * together;
-            var x = center.X + (i - 4) * 6 * (1 - together);
-            c.DrawRectangle(Look.Tint, null, new Rect(x - width / 2, 12 - height / 2, width, height), width / 2, width / 2);
-        }
-    }
-
-    private double Bar(int i) => 3 + 20 * shown * (0.25 + 0.75 * (0.5 + 0.5 * Math.Sin(time * (7 + i % 3 * 2.3) + i * 1.9)));
-
-    /// 珠子离中间多远。从中间出发，两头慢、中间快。
-    private double Rolling => gather < Gathering ? 0 : 34 * Math.Sin((gather - Gathering) * 4.6);
-
-    private void RenderBead(DrawingContext c)
-    {
-        var middle = Width / 2;
-        var fallen = gather < 0 ? 0 : Look.Ease(gather / Gathering);
-        var done = finish < 0 ? 0 : Look.Ease(finish / Shut);
-        var bead = finish < 0 ? Rolling : stopped * (1 - done);
-        for (var i = 0; i < Count; i++)
-        {
-            // 声波落成小点，往两边散开一些；收尾时全被珠子吸进去。
-            var x = (i - 4) * (6 + 2.5 * fallen) * (1 - done);
-            var height = Bar(i);
-            height += (3 - height) * fallen;
-            var near = Math.Clamp(1 - Math.Abs(x - bead) / 11, 0, 1) * fallen;
-            // 珠子滚到跟前，小点往下让一让。
-            var y = 12 + 5 * near * near;
-            using (c.PushOpacity((1 - 0.55 * fallen) * (1 - done)))
-                c.DrawRectangle(Look.Tint, null, new Rect(middle + x - 1.5, y - height / 2, 3, height), 1.5, 1.5);
-        }
-        if (fallen <= 0) return;
-        // 实心的珠子变成空心的圆圈。
-        var radius = 5 * fallen + 3 * done;
-        var center = new Point(middle + bead, 12 - 3 * fallen * (1 - done));
-        using (c.PushOpacity(1 - done)) c.DrawEllipse(Look.Tint, null, center, radius, radius);
-        if (done > 0) c.DrawEllipse(null, new Pen(Look.Tint, 2), center, radius, radius);
+        var (center, radius) = Bead;
+        c.DrawEllipse(Look.Tint, null, center, radius, radius);
     }
 }
 
-/// 记好的那一条左边的记号：提醒是圆圈，日程是竖杠，做完了是实心圆。
-/// 第一条的从刚才转圈的地方滑过来。
-public sealed class Mark : Moving
+/// 从圆点到卡片中间那一下，盖在卡片上面，放完就没了。
+public sealed class Handover : Moving
 {
-    private const double Length = 0.42;
-    private readonly bool isBar, isFull, slides;
-    private double time;
+    private const double Length = 0.95;
+    private double time = Length;
+    private Motion motion;
     private Point from;
+    private double radius, line, floor;
 
-    public Mark(bool isBar, bool isFull, bool slides)
-    {
-        (this.isBar, this.isFull, this.slides) = (isBar, isFull, slides);
-        Width = 18;
-        Height = 34;
-        VerticalAlignment = VerticalAlignment.Top;
-        LayoutUpdated += (_, _) =>
-        {
-            // 转圈在弹窗正中间、最上面那一行。
-            if (slides && TopLevel.GetTopLevel(this) is { } top && this.TranslatePoint(new Point(9, 17), top) is { } here)
-                from = new Point(top.Bounds.Width / 2 - here.X, 12 - 17);
-        };
-    }
+    public Handover() => IsHitTestVisible = false;
 
     protected override bool IsMoving => time < Length;
     protected override void Advance(double seconds) => time += seconds;
 
+    /// line 是横线最后停的高度，floor 是卡片的底。
+    public void Play(Motion motion, Point from, double radius, double line, double floor)
+    {
+        (this.motion, this.from, this.radius, this.line, this.floor) = (motion, from, radius, line, floor);
+        time = 0;
+        Wake();
+    }
+
+    public void Stop() { time = Length; InvalidateVisual(); }
+
     public override void Render(DrawingContext c)
     {
-        var t = Look.Ease(time / Length);
-        var center = new Point(9, 17) + (slides ? from * (1 - t) : default);
-        // 圆圈和竖杠是同一个圆角方块，只是胖瘦不同。
-        var (width, height) = isBar ? (16 - 12 * t, 16 + 14 * t) : (16, 16);
-        using var _ = c.PushOpacity(slides ? 1 : t);
-        var box = new Rect(center.X - width / 2, center.Y - height / 2, width, height);
-        if (isBar || isFull) using (c.PushOpacity(t)) c.DrawRectangle(Look.Tint, null, box, width / 2, width / 2);
-        c.DrawRectangle(null, new Pen(Look.Tint, 2), box, width / 2, width / 2);
+        if (time >= Length) return;
+        static double Smooth(double t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+        if (motion == Motion.Drop)
+        {
+            // 圆点先落到底，再缩没。
+            var y = from.Y + (floor - 16 - from.Y) * Smooth(time / 0.3);
+            var size = radius * (1 - Smooth((time - 0.18) / 0.2));
+            if (size > 0.2) c.DrawEllipse(Look.Tint, null, new Point(from.X, y), size, size);
+            return;
+        }
+        // 圆点往两边拉成一条线，升上去，再淡掉。
+        var wide = Smooth(time / 0.32);
+        var width = radius * 2 + (NotchWindow.OpenWidth - 36 - radius * 2) * wide;
+        var height = radius * 2 + (2 - radius * 2) * wide;
+        var up = from.Y + (line - from.Y) * Smooth((time - 0.06) / 0.3);
+        using (c.PushOpacity(1 - Smooth((time - 0.55) / 0.4)))
+            c.DrawRectangle(Look.Tint, null, new Rect(from.X - width / 2, up - height / 2, width, height), height / 2, height / 2);
+    }
+}
+
+/// 那块黑的本身：下面两个圆角，底边能往下坠一块。大小自己慢慢变。
+public sealed class Blob : Moving
+{
+    private const double Length = 0.42;
+    private Size from, to;
+    private double time = Length, radius = 20, moreWidth, moreHeight, bump, bumpX;
+
+    public Blob() => IsHitTestVisible = false;
+
+    protected override bool IsMoving => time < Length;
+
+    protected override void Advance(double seconds)
+    {
+        time += seconds;
+        // 变小时窗口要等黑块收完才跟着变小，不然会切掉一截。
+        if (time >= Length) InvalidateMeasure();
+    }
+
+    private Size Now
+    {
+        get
+        {
+            var t = Look.Ease(time / Length);
+            return new Size(from.Width + (to.Width - from.Width) * t, from.Height + (to.Height - from.Height) * t);
+        }
+    }
+
+    public void Resize(Size size, double radius, bool animated)
+    {
+        this.radius = radius;
+        if (size == to && animated) return;
+        (from, to) = (animated ? Now + new Size(moreWidth, moreHeight) : size, size);
+        moreWidth = moreHeight = 0;
+        time = animated ? 0 : Length;
+        if (!animated) bump = 0;
+        InvalidateMeasure();
+        Wake();
+    }
+
+    /// 比原来宽多少、高多少，往下坠多少、坠在离中间多远。
+    public void Sag(double width, double height, double bump, double x)
+    {
+        (moreWidth, moreHeight, this.bump, bumpX) = (width, height, bump, x);
+        InvalidateVisual();
+    }
+
+    protected override Size MeasureOverride(Size available) => new(0, time < Length ? Math.Max(from.Height, to.Height) : to.Height);
+
+    public override void Render(DrawingContext c)
+    {
+        var size = Now;
+        var width = size.Width + moreWidth;
+        var bottom = size.Height + moreHeight;
+        // 换成卡片时，坠着的那块跟着落平。
+        var sag = time < Length ? bump * (1 - Look.Ease(time / Length)) : bump;
+        var left = (Bounds.Width - width) / 2;
+        var right = left + width;
+        var r = Math.Min(radius, bottom);
+        var shape = new StreamGeometry();
+        using (var g = shape.Open())
+        {
+            g.BeginFigure(new Point(left, 0), true);
+            g.LineTo(new Point(right, 0));
+            g.LineTo(new Point(right, bottom - r));
+            g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            if (sag > 0.3)
+            {
+                const double half = 46;
+                var x = Bounds.Width / 2 + bumpX;
+                var (a, b) = (Math.Max(x - half, left + r), Math.Min(x + half, right - r));
+                g.LineTo(new Point(b, bottom));
+                g.CubicBezierTo(new Point(x + half * 0.42, bottom), new Point(x + half * 0.48, bottom + sag), new Point(x, bottom + sag));
+                g.CubicBezierTo(new Point(x - half * 0.48, bottom + sag), new Point(x - half * 0.42, bottom), new Point(a, bottom));
+            }
+            g.LineTo(new Point(left + r, bottom));
+            g.ArcTo(new Point(left, bottom - r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            g.EndFigure(true);
+        }
+        c.DrawGeometry(Brushes.Black, null, shape);
     }
 }

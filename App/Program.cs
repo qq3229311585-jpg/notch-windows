@@ -92,12 +92,7 @@ public sealed class NotchApp : Application
         var isPointed = window.IsPointed(desktop.Cursor);
         // 重复的事要自己翻到下一次。
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
-        if (isListening)
-        {
-            // 平的是还没开始录，麦克风真的开了才动起来。
-            if (voice is not null) voice.Level = microphone.IsLive ? Math.Max(microphone.Level, 0.12) : 0;
-            if (DateTime.Now - talkedAt > Longest) _ = HeardAsync();
-        }
+        if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
         if (due is not null && due.Fuse.IsHeld != isPointed && leaving is null) due.Fuse.IsHeld = isPointed;
         if (!window.IsOpen && leaving is null)
         {
@@ -168,7 +163,7 @@ public sealed class NotchApp : Application
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(60);
 
     /// 松手到出卡片，连同收尾一共两秒多。平时查一遍也差不多要这么久，不会白等。
-    private static readonly TimeSpan AtLeast = TimeSpan.FromSeconds(1.7);
+    private static readonly TimeSpan AtLeast = TimeSpan.FromSeconds(1.9);
 
     private void Listen()
     {

@@ -152,6 +152,19 @@ public class VoiceTests
         Assert.Equal(16044, Sound.Wav(Tone(20)).Length);
     }
 
+    /// 嗓门大小不一样，圆点都要看得出一大一小；没人说话就不动。
+    [Theory]
+    [InlineData(0.9)]
+    [InlineData(0.5)]
+    public void 大声小声都看得出起伏(double loud)
+    {
+        var beat = new Sound.Beat();
+        var seen = Enumerable.Range(0, 240).Select(i => beat.Next(i / 9 % 2 == 0 ? loud : loud - 0.25, 1 / 60.0)).Skip(60).ToList();
+        Assert.True(seen.Max() > 0.8 && seen.Min() < 0.4, $"{seen.Min():0.00} 到 {seen.Max():0.00}");
+        for (var i = 0; i < 60; i++) beat.Next(0.05, 1 / 60.0);
+        Assert.True(beat.Next(0.05, 1 / 60.0) < 0.02);
+    }
+
     sealed class Stub(Func<string, (HttpStatusCode, string)> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken stop)

@@ -16,15 +16,11 @@ public sealed class NotchWindow : Window
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(380);
 
     private const double ListenWidth = 200;
-    private static readonly TimeSpan Grow = TimeSpan.FromMilliseconds(320);
 
     // 黑块和里面的字分开放：黑块自己变大变小，字不跟着挤。
-    private readonly Border shape = new()
-    {
-        Background = Brushes.Black, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
-        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-    };
+    private readonly Blob shape = new();
     private readonly Border host = new() { Width = OpenWidth, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+    private readonly Handover handover = new();
     private readonly Panel all = new();
     private readonly IDesktop desktop;
     private DispatcherTimer? closing;
@@ -53,7 +49,9 @@ public sealed class NotchWindow : Window
         }];
         all.Children.Add(shape);
         all.Children.Add(host);
-        host.SizeChanged += (_, e) => { if (IsOpen) shape.Height = e.NewSize.Height; };
+        all.Children.Add(handover);
+        // 字换行变高了，黑块跟着变。
+        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Resize(new Size(OpenWidth, e.NewSize.Height), 20, animated: true); };
         Content = all;
         SizeChanged += (_, _) => Place();
     }
@@ -73,30 +71,54 @@ public sealed class NotchWindow : Window
     {
         closing?.Stop();
         var wasOpen = IsOpen;
+        var before = host.Child as Voice;
         IsOpen = true;
         Width = OpenWidth;
-        // 本来就开着，就从现在的大小长过去；刚滑下来的，直接是该有的大小。
-        shape.Transitions = wasOpen
-            ? [Growing(WidthProperty), Growing(HeightProperty)]
-            : null;
-        shape.Width = page is Voice ? ListenWidth : OpenWidth;
-        shape.CornerRadius = new CornerRadius(0, 0, 20, 20);
-        host.Padding = new Thickness(18, desktop.TopInset > 0 ? desktop.TopInset + 6 : 15, 18, 15);
+        var top = desktop.TopInset > 0 ? desktop.TopInset + 6 : 15;
+        host.Padding = new Thickness(18, top, 18, 15);
         host.Child = page;
+        host.Measure(new Size(OpenWidth, double.PositiveInfinity));
+        var size = new Size(OpenWidth, host.DesiredSize.Height);
+        if (page is Voice voice)
+        {
+            size = new Size(ListenWidth, voice.Motion == Motion.Dot ? size.Height : desktop.TopInset > 0 ? desktop.TopInset + 14 : 34);
+            voice.Floor = size.Height - top;
+            voice.Shaped += shape.Sag;
+        }
+        // 本来就开着，就从现在的大小长过去；刚滑下来的，直接是该有的大小。
+        shape.Resize(size, 20, animated: wasOpen);
+        handover.Stop();
         if (wasOpen)
         {
-            // 黑块先长开，字再浮出来。滑过来的圆圈不跟着变淡，字等它到了再出来，不会压在一起。
-            var delay = TimeSpan.FromMilliseconds(HasMark(page) ? 270 : 130);
-            foreach (var part in Texts(page)) _ = Appear(part, delay);
+            if (page is not Voice)
+            {
+                var isHanded = before?.IsFinished == true;
+                if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point((OpenWidth - before.Width) / 2, top),
+                    before.Bead.Radius, line: top - 3, floor: size.Height);
+                _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 330 : 130));
+            }
             return;
         }
-        host.Measure(new Size(OpenWidth, double.PositiveInfinity));
-        shape.Height = host.DesiredSize.Height;
         if (!staysVisible) Move("translateY(-240px)", animated: false);
         Reveal();
         Dispatcher.UIThread.Post(() => Move("translateY(0px)", animated: true), DispatcherPriority.Background);
+    }
 
-        static DoubleTransition Growing(AvaloniaProperty property) => new() { Property = property, Duration = Grow, Easing = new CubicEaseOut() };
+    /// 黑块先长开，字再从下面一点浮上来。刚收尾时多等一下，让横线先升上去，不压着字。
+    private static async Task Appear(Control part, TimeSpan delay)
+    {
+        KeyFrame At(double cue, double opacity, double y) => new()
+        {
+            Cue = new Cue(cue),
+            Setters = { new Avalonia.Styling.Setter(OpacityProperty, opacity), new Avalonia.Styling.Setter(TranslateTransform.YProperty, y) },
+        };
+        part.Opacity = 0;
+        await new Animation
+        {
+            Delay = delay, Duration = TimeSpan.FromMilliseconds(320), FillMode = FillMode.Both, Easing = new CubicEaseOut(),
+            Children = { At(0, 0, 8), At(1, 1, 0) },
+        }.RunAsync(part);
+        part.Opacity = 1;
     }
 
     /// 刚打开时先在看不见的地方画一遍。不然第一张卡片出来时才去找字体，会卡小半秒。
@@ -108,37 +130,6 @@ public sealed class NotchWindow : Window
         host.Arrange(new Rect(host.DesiredSize));
         using (var nowhere = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)OpenWidth, 160))) nowhere.Render(host);
         host.Child = null;
-    }
-
-    private static IEnumerable<Control> Texts(Control part) => part switch
-    {
-        Voice or Mark => [],
-        Panel panel when panel.Children.Any(HasMark) => panel.Children.SelectMany(Texts),
-        _ => [part],
-    };
-
-    private static bool HasMark(Control part) => part is Mark || (part is Panel panel && panel.Children.Any(HasMark));
-
-    private static Task Appear(Control part, TimeSpan delay)
-    {
-        part.Opacity = 0;
-        var fade = new Animation
-        {
-            Delay = delay, Duration = TimeSpan.FromMilliseconds(260), FillMode = FillMode.Both,
-            Easing = new CubicEaseOut(),
-            Children =
-            {
-                new KeyFrame { Cue = new Cue(0), Setters = { new Avalonia.Styling.Setter(OpacityProperty, 0.0) } },
-                new KeyFrame { Cue = new Cue(1), Setters = { new Avalonia.Styling.Setter(OpacityProperty, 1.0) } },
-            },
-        };
-        return Run();
-
-        async Task Run()
-        {
-            await fade.RunAsync(part);
-            part.Opacity = 1;
-        }
     }
 
     public void Close(Action? then = null)
@@ -159,12 +150,11 @@ public sealed class NotchWindow : Window
     private void Rest()
     {
         host.Child = null;
-        shape.Transitions = null;
-        if (!staysVisible) { Hide(); return; }
-        Width = shape.Width = RestWidth;
-        shape.Height = RestHeight;
         host.Padding = default;
-        shape.CornerRadius = new CornerRadius(0, 0, 12, 12);
+        handover.Stop();
+        if (!staysVisible) { Hide(); return; }
+        Width = RestWidth;
+        shape.Resize(new Size(RestWidth, RestHeight), 12, animated: false);
         Move("translateY(0px)", animated: true);
         Reveal();
     }

@@ -19,28 +19,24 @@ public static class Pages
     }
 
     /// 在听、在想都只有动效，不打字，最后直接跳出卡片。
-    public static Control Listening(out Voice voice, Waiting style = Waiting.Bead) => voice = new Voice(style);
+    public static Control Listening(out Voice voice, Motion motion = Motion.Dot) => voice = new Voice(motion);
 
     /// 记好了什么，几秒内能撤销。还缺的那句问在下面。
     public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action undo)
     {
         var words = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-        void Add(Event e, string detail, bool isDone) => words.Children.Add(Look.Row(
-            new Mark(e.Kind == Kind.Event && !isDone, isDone, slides: words.Children.Count == 0),
-            new StackPanel { Spacing = 3, Children = { Look.Text(e.Title, bold: true), Look.Text(detail, 12.5, color: Look.Dim) } }));
+        void Add(string title, string detail) => words.Children.Add(new StackPanel
+        {
+            Spacing = 3, Children = { Look.Text(title, bold: true), Look.Text(detail, 12.5, color: Look.Dim) },
+        });
         foreach (var e in added)
         {
             var detail = $"{(e.Kind == Kind.Event ? "日程" : "提醒")} · {e.When(now)}";
             foreach (var more in new[] { e.Location, e.Note }) if (more is not null) detail += "\n" + more;
-            Add(e, detail, false);
+            Add(e.Title, detail);
         }
-        foreach (var e in finished) Add(e, "做完了", true);
-        if (question is not null)
-        {
-            var ask = Look.Text(question, color: Look.Tint);
-            ask.Margin = new Thickness(28, 0, 0, 0); // 跟上面的字对齐
-            words.Children.Add(ask);
-        }
+        foreach (var e in finished) Add(e.Title, "做完了");
+        if (question is not null) words.Children.Add(Look.Text(question, color: Look.Tint));
         return Look.Row(null, words, Look.Link("撤销", undo));
     }
 
