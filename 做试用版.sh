@@ -3,8 +3,11 @@
 set -e
 cd "${0:A:h}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
-app=out/mac/Notch.app
-rm -rf out/mac out/mac-build
+# 正开着就先放旁边，下次打开 试用.sh 时换上。
+to=out/mac
+pgrep -qf "$PWD/out/mac/Notch.app/Contents/MacOS/Notch" && to=out/mac-next
+app=$to/Notch.app
+rm -rf $to out/mac-build
 dotnet publish App -f net10.0 -r osx-arm64 -c Release --self-contained -p:PublishSingleFile=true \
   -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out/mac-build -v q --nologo
 mkdir -p $app/Contents/MacOS
@@ -22,7 +25,7 @@ cat > $app/Contents/Info.plist <<'P'
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>按住 Ctrl 时录下你说的话，松手就停。</string>
+<key>NSMicrophoneUsageDescription</key><string>按住 Ctrl+L 时录下你说的话，松手就停。</string>
 </dict></plist>
 P
 # 用这台电脑上现成的证书签名，重做以后不用再问一遍麦克风。没有证书就临时签一个。

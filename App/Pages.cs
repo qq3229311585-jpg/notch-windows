@@ -18,10 +18,11 @@ public static class Pages
         return Look.Row(null, words, side);
     }
 
-    public static Control Listening(string? heard, out Wave wave)
+    /// 在听、在想都只有动效，不打字，最后直接跳出卡片。
+    public static Control Listening(out Wave wave)
     {
-        wave = new Wave();
-        return Look.Row(wave, Look.Text(heard ?? "在听", color: heard is null ? Look.Dim : null));
+        wave = new Wave { HorizontalAlignment = HorizontalAlignment.Center };
+        return wave;
     }
 
     /// 记好了什么，几秒内能撤销。还缺的那句问在下面。

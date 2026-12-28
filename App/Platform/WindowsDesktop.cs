@@ -4,10 +4,10 @@ using Avalonia.Threading;
 
 namespace Notch.Platform;
 
-/// 按住右 Ctrl 说话。单按一个键不能走普通的快捷键登记，要自己听键盘。
+/// 按住 Ctrl+L 说话。普通的快捷键登记不告诉你什么时候松手，要自己听键盘。
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
-    private const int RightControl = 0xA3, Escape = 0x1B;
+    private const int L = 0x4C, Escape = 0x1B, Shift = 0x10, Control = 0x11, Alt = 0x12, LeftControl = 0xA2, RightControl = 0xA3, LeftWin = 0x5B, RightWin = 0x5C;
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint Size, Time; }
@@ -20,20 +20,22 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         int id, delegate* unmanaged<int, nint, nint, nint> handler, nint module, uint thread);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool UnhookWindowsHookEx(nint hook);
     [LibraryImport("user32")] private static partial nint CallNextHookEx(nint hook, int code, nint w, nint l);
+    [LibraryImport("user32")] private static partial short GetAsyncKeyState(int key);
     [LibraryImport("kernel32", EntryPoint = "GetModuleHandleW")] private static partial nint GetModuleHandle(nint name);
     [LibraryImport("user32", EntryPoint = "GetWindowLongPtrW")] private static partial nint GetWindowLongPtr(nint window, int index);
     [LibraryImport("user32", EntryPoint = "SetWindowLongPtrW")] private static partial nint SetWindowLongPtr(nint window, int index, nint value);
 
     private static WindowsDesktop? shared;
     private readonly nint hook;
-    private readonly HoldKey talk = new();
+    // 说完以后 L 可能还没抬起来，那几下也要拦住，不然会打进正在用的软件里。
+    private bool isTalking, isHeld;
 
-    public string TalkKey => "右 Ctrl";
+    public string TalkKey => "Ctrl + L";
     public double TopInset => 0;
     public Microphone Microphone() => new WindowsMicrophone();
-    public event Action? TalkStarted { add => talk.Started += value; remove => talk.Started -= value; }
-    public event Action? TalkEnded { add => talk.Ended += value; remove => talk.Ended -= value; }
-    public event Action? TalkCancelled { add => talk.Cancelled += value; remove => talk.Cancelled -= value; }
+    public event Action? TalkStarted;
+    public event Action? TalkEnded;
+    public event Action? TalkCancelled;
 
     public WindowsDesktop()
     {
@@ -44,22 +46,43 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [UnmanagedCallersOnly]
     private static nint OnKey(int code, nint w, nint l)
     {
-        if (code == 0 && l != 0)
-        {
-            var key = ((KBDLLHOOKSTRUCT*)l)->Key;
-            var down = w is 0x100 or 0x104;
-            // 这里要马上返回，不然整台电脑打字都会卡。
-            if (key is RightControl or Escape || shared?.talk.IsDown == true)
-                Dispatcher.UIThread.Post(() => shared?.Handle(key, down));
-        }
-        // 只听不拦，右 Ctrl 原来的用处还在。
+        if (code == 0 && l != 0 && shared?.Take(((KBDLLHOOKSTRUCT*)l)->Key, w is 0x100 or 0x104) == true) return 1;
         return CallNextHookEx(0, code, w, l);
     }
 
-    private void Handle(int key, bool down)
+    /// 是我们的键就拦下来。这里要马上返回，不然整台电脑打字都会卡，要做的事都放到后面去做。
+    private bool Take(int key, bool down)
     {
-        if (key == RightControl) talk.Set(down);
-        else if (down) talk.Interrupt();
+        static bool Is(int k) => GetAsyncKeyState(k) < 0;
+        switch (key)
+        {
+            case L when !down:
+                Finish(TalkEnded);
+                var ours = isHeld;
+                isHeld = false;
+                return ours;
+            case L when isHeld:
+                return true; // 按住时系统会一直重复报
+            case L when Is(Control) && !Is(Shift) && !Is(Alt) && !Is(LeftWin) && !Is(RightWin):
+                isHeld = isTalking = true;
+                Dispatcher.UIThread.Post(() => TalkStarted?.Invoke());
+                return true;
+            case Control or LeftControl or RightControl when !down:
+                Finish(TalkEnded);
+                return false;
+            case Escape when down && isTalking:
+                Finish(TalkCancelled);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void Finish(Action? tell)
+    {
+        if (!isTalking) return;
+        isTalking = false;
+        Dispatcher.UIThread.Post(() => tell?.Invoke());
     }
 
     public (double X, double Y) Cursor => GetCursorPos(out var p) ? (p.X, p.Y) : (-1, -1);

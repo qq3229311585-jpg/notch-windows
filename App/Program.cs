@@ -37,7 +37,7 @@ public sealed class NotchApp : Application
     private MediaSession? media;
     private DuePage? due;
     private DispatcherTimer? leaving;
-    private bool isPeeking, isListening, isReady;
+    private bool isPeeking, isListening;
     private DateTime? pointedSince, leftSince;
     /// 正在听懂的这一句。又按一次就作废，不会两句都记上。
     private CancellationTokenSource thinking = new();
@@ -92,8 +92,8 @@ public sealed class NotchApp : Application
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
         if (isListening)
         {
-            if (microphone.IsLive && !isReady) { isReady = true; window.Open(Pages.Listening(null, out wave)); }
-            if (wave is not null) wave.Level = microphone.Level;
+            // 平的是还没开始录，麦克风真的开了才动起来。
+            if (wave is not null) wave.Level = microphone.IsLive ? Math.Max(microphone.Level, 0.12) : 0;
             if (DateTime.Now - talkedAt > Longest) _ = HeardAsync();
         }
         if (due is not null && due.Fuse.IsHeld != isPointed && leaving is null) due.Fuse.IsHeld = isPointed;
@@ -175,10 +175,8 @@ public sealed class NotchApp : Application
         leaving = null;
         isPeeking = false;
         isListening = true;
-        isReady = false;
         talkedAt = DateTime.Now;
-        // 麦克风真的开了才写「在听」，免得头一个字说早了。
-        window.Open(Pages.Listening("…", out wave));
+        window.Open(Pages.Listening(out wave));
         wave.Level = 0;
         if (Cloud.FindKey(Cloud.KeyFile) is not { } key)
         {
@@ -240,8 +238,6 @@ public sealed class NotchApp : Application
                 stop.ThrowIfCancellationRequested();
                 if (heard.Length == 0) { Tell("没听清", "再说一次"); return; }
             }
-            window.Open(Pages.Listening(heard, out var calm));
-            calm.Level = 0.12;
             var plan = await new Assistant(cloud).HearAsync(heard, now, agenda.Open(now), asked, stop);
             // 等的时候又按了一次，这句就不算了。
             stop.ThrowIfCancellationRequested();
@@ -265,7 +261,7 @@ public sealed class NotchApp : Application
             {
                 leaving?.Stop();
                 leaving = null;
-                window.Open(Pages.Listening(again ?? "…", out var calm));
+                window.Open(Pages.Listening(out var calm));
                 calm.Level = 0.12;
                 _ = UnderstandAsync(pcm, again, now, stop);
             })));

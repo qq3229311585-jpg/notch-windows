@@ -4,49 +4,62 @@ using Avalonia.Threading;
 
 namespace Notch.Platform;
 
-/// 在 Mac 上试用时的那一份：单独按住 Ctrl 说话。
+/// 在 Mac 上试用时的那一份：按住 Ctrl+L 说话。
 public sealed unsafe partial class MacDesktop : IDesktop
 {
+    private const string Carbon = "/System/Library/Frameworks/Carbon.framework/Carbon";
     private const string Graphics = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices";
     private const string ObjC = "/usr/lib/libobjc.dylib";
 
     [StructLayout(LayoutKind.Sequential)] private struct Point { public double X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct KeyID { public uint Signature, Id; }
+    [StructLayout(LayoutKind.Sequential)] private struct EventType { public uint Class, Kind; }
 
     [LibraryImport(Graphics)] private static partial nint CGEventCreate(nint source);
     [LibraryImport(Graphics)] private static partial Point CGEventGetLocation(nint e);
     [LibraryImport(Graphics)] private static partial double CGEventSourceSecondsSinceLastEventType(int state, uint type);
     [LibraryImport(Graphics)] private static partial void CFRelease(nint o);
-    [LibraryImport(Graphics)] private static partial ulong CGEventSourceFlagsState(int state);
-    [LibraryImport(Graphics)] private static partial uint CGEventSourceCounterForEventType(int state, uint type);
+    [LibraryImport(Carbon)] private static partial nint GetApplicationEventTarget();
+    [LibraryImport(Carbon)] private static partial int InstallEventHandler(
+        nint target, delegate* unmanaged<nint, nint, nint, int> handler, uint count, EventType* types, nint data, out nint reference);
+    [LibraryImport(Carbon)] private static partial int RegisterEventHotKey(
+        uint key, uint modifiers, KeyID id, nint target, uint options, out nint reference);
+    [LibraryImport(Carbon)] private static partial int UnregisterEventHotKey(nint reference);
+    [LibraryImport(Carbon)] private static partial uint GetEventKind(nint e);
     [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint sel_registerName(string name);
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint o, nint selector, nint value);
 
-    private const ulong Control = 0x40000, OtherModifiers = 0x20000 | 0x80000 | 0x100000 | 0x800000;
-    private const uint KeyDown = 10, LeftClick = 1, RightClick = 3;
-    private readonly HoldKey talk = new();
-    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(30) };
-    private uint pressed;
+    private static MacDesktop? shared;
+    private readonly nint hotKey;
 
-    public string TalkKey => "Ctrl";
+    public string TalkKey => "Ctrl + L";
     public double TopInset => 32;
     public Microphone Microphone() => new MacMicrophone();
-    public event Action? TalkStarted { add => talk.Started += value; remove => talk.Started -= value; }
-    public event Action? TalkEnded { add => talk.Ended += value; remove => talk.Ended -= value; }
-    public event Action? TalkCancelled { add => talk.Cancelled += value; remove => talk.Cancelled -= value; }
+    public event Action? TalkStarted;
+    public event Action? TalkEnded;
+    // Mac 上只是试用，没接 Esc 取消。
+    public event Action? TalkCancelled { add { } remove { } }
 
     public MacDesktop()
     {
-        // 只看 Ctrl 按没按、别的键按过几下，不看按的是什么，所以不用要「输入监控」权限。
-        watch.Tick += (_, _) =>
-        {
-            var flags = CGEventSourceFlagsState(0);
-            var count = CGEventSourceCounterForEventType(0, KeyDown)
-                + CGEventSourceCounterForEventType(0, LeftClick) + CGEventSourceCounterForEventType(0, RightClick);
-            if (!talk.IsDown) pressed = count;
-            talk.Set((flags & Control) != 0);
-            if (count != pressed || (flags & OtherModifiers) != 0) talk.Interrupt();
-        };
-        watch.Start();
+        shared = this;
+        const uint keyboard = 0x6B657962; // 'keyb'
+        var types = stackalloc EventType[] { new() { Class = keyboard, Kind = 5 }, new() { Class = keyboard, Kind = 6 } };
+        Check(InstallEventHandler(GetApplicationEventTarget(), &OnKey, 2, types, 0, out _));
+        Check(RegisterEventHotKey(37, 0x1000, new() { Signature = 0x4E544348, Id = 1 }, GetApplicationEventTarget(), 0, out hotKey));
+    }
+
+    private static void Check(int status)
+    {
+        if (status != 0) Console.Error.WriteLine($"Ctrl+L 没登记上（{status}），可能被别的软件占了");
+    }
+
+    [UnmanagedCallersOnly]
+    private static int OnKey(nint next, nint e, nint data)
+    {
+        var isDown = GetEventKind(e) == 5;
+        Dispatcher.UIThread.Post(() => (isDown ? shared?.TalkStarted : shared?.TalkEnded)?.Invoke());
+        return 0;
     }
 
     public (double X, double Y) Cursor
@@ -74,5 +87,8 @@ public sealed unsafe partial class MacDesktop : IDesktop
         Send(handle.Handle, sel_registerName("setCollectionBehavior:"), 1 | 16 | 256);
     }
 
-    public void Dispose() => watch.Stop();
+    public void Dispose()
+    {
+        if (hotKey != 0) UnregisterEventHotKey(hotKey);
+    }
 }

@@ -18,4 +18,6 @@
 
 还没接：iCloud 日历（现在只记在本机 `events.json`）、提示音、开机自启。
 
-到 Windows 上要看：右 Ctrl 要按满 0.4 秒才开始录，头一个字会不会丢；麦克风没在 Windows 上跑过。
+说话是按住 Ctrl+L，两个系统一样；开着时别的软件收不到 Ctrl+L。
+
+到 Windows 上要看：Ctrl+L 拦得住、松得开；麦克风没在 Windows 上跑过。
