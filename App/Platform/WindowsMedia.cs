@@ -12,8 +12,8 @@ public sealed class WindowsMedia : IMediaWatcher
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly List<GlobalSystemMediaTransportControlsSession> watched = [];
     private GlobalSystemMediaTransportControlsSessionManager? manager;
-    /// 每个软件现在这首的封面。同一首不重读，给出去的也就是同一份。
-    private readonly Dictionary<string, (string Title, string Artist, byte[] Data)> covers = [];
+    /// 每个软件上次读到的。同一首的封面不重读，给出去的也就是同一份。
+    private readonly Dictionary<string, MediaSession> lastRead = [];
 
     public event Action<MediaSession?>? Changed;
 
@@ -71,17 +71,22 @@ public sealed class WindowsMedia : IMediaWatcher
                 _ => null,
             };
             string app = session.SourceAppUserModelId, title = about.Title ?? "", artist = about.Artist ?? "";
-            var cover = covers.TryGetValue(app, out var had) && (had.Title, had.Artist) == (title, artist) ? had.Data : null;
-            // 没读到的不记：图常常比歌名晚到一步，下次变化再读。
-            if (cover is null && (cover = await ReadCoverAsync(about.Thumbnail)) is not null) covers[app] = (title, artist, cover);
+            var had = lastRead.GetValueOrDefault(app);
+            // 图常常比歌名晚到一步，还没有的下次变化再读。
+            var cover = (had?.Title, had?.Artist) == (title, artist) ? had?.Cover : null;
+            cover ??= await ReadCoverAsync(about.Thumbnail);
             // 有的软件不填量的时间，拿到的是几百年前。
             var now = DateTimeOffset.Now;
             var at = line.LastUpdatedTime;
-            return new MediaSession(
+            var isTimed = at > now.AddDays(-1) && at <= now.AddSeconds(5);
+            var made = new MediaSession(
                 app, title, artist,
                 info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
                 line.Position, line.EndTime - line.StartTime, hint)
-            { Cover = cover, At = at > now.AddDays(-1) && at <= now.AddSeconds(5) ? at : now };
+            { Cover = cover, At = isTimed ? at : now };
+            // 没有时间时，别的都没变就沿用上次的，不然每读一次进度都跳回去。
+            if (!isTimed && had is not null && made with { At = had.At } == had) return had;
+            return lastRead[app] = made;
         }
         catch (Exception) { return null; }
     }
