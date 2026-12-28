@@ -272,8 +272,7 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
     private readonly RollText time = new();
     private readonly Ruler? ruler;
     private readonly Border? fold;
-    private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(150) };
-    private bool isPointed, isOver;
+    private bool isOver;
     public FuseLine Fuse { get; }
     public event Action? Completed;
     public event Action<int>? Snoozed;
@@ -322,7 +321,6 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
             Reshaped?.Invoke();
         };
         tile.PointerReleased += (_, e) => { e.Handled = true; Complete(); };
-        hover.Tick += (_, _) => { hover.Stop(); if (!isOver) ruler.IsRuler = true; };
         var (rest, color) = (time.Text, time.Foreground);
         ruler.Stepped += index =>
         {
@@ -332,7 +330,7 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         ruler.Chosen += index => Dispatcher.UIThread.Post(() =>
         {
             if (isOver) return;
-            if (index == 0) { if (!isPointed) ruler.IsRuler = false; return; }
+            if (index == 0) { ruler.IsRuler = false; return; }
             isOver = true;
             Fuse.IsHeld = true;
             Snoozed?.Invoke(ReminderQueue.SnoozeMinutes[index - 1]);
@@ -350,29 +348,13 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         Dismissed?.Invoke();
     }
 
-    /// 鼠标在不在弹窗上。进来停一下，长出刻度。
-    public bool IsPointed
-    {
-        set
-        {
-            if (isPointed == value || ruler is null) return;
-            isPointed = value;
-            if (value) hover.Start();
-            else
-            {
-                hover.Stop();
-                if (!ruler.IsPending && !isOver) ruler.IsRuler = false;
-            }
-        }
-    }
-
     public int Rightward => 1;
 
     public bool Turn(double delta, TimeSpan at, Touch touch)
     {
         if (ruler is null) return false;
         if (isOver) return true;
-        hover.Stop();
+        // 真的滑了才出刻度。鼠标移过来多半是要点圆圈，不打岔。
         ruler.IsRuler = true;
         ruler.Turn(delta);
         return true;
@@ -414,7 +396,6 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
     private void End()
     {
         isOver = true;
-        hover.Stop();
         Fuse.IsHeld = true;
     }
 }

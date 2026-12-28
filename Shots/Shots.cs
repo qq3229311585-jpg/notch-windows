@@ -50,7 +50,7 @@ DuePage Due() => new(package, now);
 Card("4-提醒-两行", Due());
 Card("4e-提醒-一行", new DuePage(new Reminder("a", "下楼吃饭", now.AddMinutes(-20)), now));
 var hovered = Due();
-Card("4a-提醒-鼠标停着的刻度", hovered, _ => hovered.IsPointed = true);
+Card("4a-提醒-刚开始滑", hovered, _ => hovered.Turn(0.2, default, default));
 var swiped = Due();
 Card("4b-提醒-滑到一半", swiped, _ => swiped.Turn(0.84 + 0.6, default, default), 200);
 var far = Due();
@@ -98,7 +98,7 @@ var chosen = new List<int>();
 clicked.Snoozed += chosen.Add;
 Card("检查-点数字", clicked, window =>
 {
-    clicked.IsPointed = true;
+    clicked.Turn(0.2, default, default);
     Run(600);
     var line = clicked.GetVisualDescendants().OfType<Ruler>().First();
     // 四格里的第三格是 10 分钟。

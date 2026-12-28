@@ -31,7 +31,7 @@ static class Film
         {
             var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
             // 鼠标进来，往右滑两格带一点惯性，松手。
-            var script = new List<(double, Action<NotchWindow>)> { (0.8, _ => due.IsPointed = true) };
+            var script = new List<(double, Action<NotchWindow>)> { (0.8, _ => due.Turn(0.2, default, default)) };
             double[] swipe = [0.1, 0.15, 0.2, 0.2, 0.2, 0.2, 0.18, 0.16, 0.15, 0.14, 0.08, 0.05, 0.03];
             for (var i = 0; i < swipe.Length; i++)
             {
@@ -123,7 +123,7 @@ static class Film
             var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
             var window = default(NotchWindow);
             due.Fuse.Finished += () => window!.Retract();
-            Take("提醒药丸", default, 23, w => (window = w).Open(due), [(1.5, _ => due.IsPointed = true), (3.5, _ => due.IsPointed = false)]);
+            Take("提醒药丸", default, 23, w => (window = w).Open(due), [(1.5, _ => due.Turn(0.2, default, default))]);
         }
         Playing("药丸-播放器", 8, Sample.Song(), (window, _) =>
             {

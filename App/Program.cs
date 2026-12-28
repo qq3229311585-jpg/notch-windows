@@ -158,11 +158,7 @@ public sealed class NotchApp : Application
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
         if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
         if (confirm is not null && confirm.Fuse.IsHeld != isPointed) confirm.Fuse.IsHeld = isPointed;
-        if (due is not null && leaving is null)
-        {
-            if (due.Fuse.IsHeld != isPointed) due.Fuse.IsHeld = isPointed;
-            due.IsPointed = isPointed;
-        }
+        if (due is not null && leaving is null && due.Fuse.IsHeld != isPointed) due.Fuse.IsHeld = isPointed;
         if (!window.IsOpen && leaving is null)
         {
             var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && media?.IsPlaying != true);
