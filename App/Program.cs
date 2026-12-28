@@ -12,10 +12,18 @@ namespace Notch;
 public static class Program
 {
     [STAThread]
-    public static void Main(string[] args) => AppBuilder.Configure<NotchApp>()
-        .UsePlatformDetect()
-        .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
-        .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    public static void Main(string[] args)
+    {
+#if WINDOWS
+        if (!WindowsOnce.Claim()) return;
+        Log.Start(Log.File);
+        Console.Error.WriteLine($"打开了，{Environment.OSVersion.Version}");
+#endif
+        AppBuilder.Configure<NotchApp>()
+            .UsePlatformDetect()
+            .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
+            .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
+    }
 }
 
 public sealed class NotchApp : Application
@@ -122,6 +130,9 @@ public sealed class NotchApp : Application
         Dispatcher.UIThread.Post(() => _ = calendars.RunAsync());
         if (Key is null) OpenSettings();
         // 已经开着又双击一次图标，就是想看看设置。
+#if WINDOWS
+        WindowsOnce.OnAgain(OpenSettings);
+#endif
         if (this.TryGetFeature<IActivatableLifetime>() is { } again)
             again.Activated += (_, e) => { if (e.Kind == ActivationKind.Reopen) OpenSettings(); };
         if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
@@ -131,7 +142,7 @@ public sealed class NotchApp : Application
     }
 
     /// 设置里填的优先，没有再看以前的密钥文件。
-    private string? Key => secrets.Read("qianwen") ?? Cloud.FindKey(Cloud.KeyFile);
+    private string? Key => secrets.Read("qianwen") ?? Cloud.SavedKey();
 
     private void OpenSettings() => SettingsWindow.Open(calendars, secrets, () => settings, Change, desktop);
 

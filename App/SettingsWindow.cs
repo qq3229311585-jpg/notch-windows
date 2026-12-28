@@ -46,6 +46,7 @@ public sealed class SettingsWindow : Window
         SizeToContent = SizeToContent.Height;
         CanResize = false;
         Background = Ground;
+        FontFamily = new FontFamily("Microsoft YaHei UI, PingFang SC, sans-serif");
         RequestedThemeVariant = ThemeVariant.Dark;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Content = cards;
@@ -63,7 +64,7 @@ public sealed class SettingsWindow : Window
         if (shown is not null) { Raise(shown, desktop); return; }
         var window = shown = new SettingsWindow();
         void Refresh() => window.Show(new(settings(), sync.Calendars, sync.Trouble,
-            secrets.Read("qianwen") is not null || Cloud.FindKey(Cloud.KeyFile) is not null,
+            secrets.Read("qianwen") is not null || Cloud.SavedKey() is not null,
             desktop.StartsWithSystem, desktop.Notch != default));
         window.Connect += async (who, secret) =>
         {

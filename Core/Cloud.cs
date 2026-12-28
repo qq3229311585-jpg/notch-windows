@@ -27,6 +27,11 @@ public sealed class Cloud(string key, HttpMessageHandler? handler = null) : IDis
     /// 这个软件自己的密钥，不跟 Mac 版刘海的混用。
     public static readonly string KeyFile = Path.Combine(Store.Folder, "key.txt");
 
+    /// 跟软件放在同一个文件夹里的那份，整个拷到别的电脑就能用。
+    private static readonly string Beside = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? "", "key.txt");
+
+    public static string? SavedKey() => FindKey(KeyFile) ?? FindKey(Beside);
+
     /// 文件里 sk- 开头的那一行就是密钥，前面带不带 key= 都认。
     public static string? FindKey(string path)
     {
