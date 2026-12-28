@@ -26,6 +26,8 @@ public sealed class FakeCloud : HttpMessageHandler
     public string? RedirectTo;
     /// 处理某个请求以前先插一脚，模拟手机或界面同时在动。
     public Action<string, string>? Before;
+    /// 这样的内容怎么传都不收。
+    public Func<string, bool>? Refused;
     private int etags;
 
     public void Phone(string box, string file, string ics)
@@ -105,6 +107,10 @@ public sealed class FakeCloud : HttpMessageHandler
             box.Version++;
             return new(HttpStatusCode.NoContent);
         }
+        // RFC 5545：属性要写在闹钟前面。
+        if (body.Split("BEGIN:VEVENT").Skip(1).Any(v => Regex.IsMatch(v.Split("END:VEVENT")[0], "END:VALARM\r?\n(?!BEGIN:VALARM|$)")))
+            return new(HttpStatusCode.Forbidden);
+        if (Refused?.Invoke(body) == true) return new(HttpStatusCode.Forbidden);
         var isCreate = request.Headers.Contains("If-None-Match");
         if (isCreate ? has : !has || match != $"\"{item.Etag}\"") return new(HttpStatusCode.PreconditionFailed);
         static string Uid(string ics) => Regex.Match(ics, "^UID:(.*?)\r?$", RegexOptions.Multiline).Groups[1].Value;

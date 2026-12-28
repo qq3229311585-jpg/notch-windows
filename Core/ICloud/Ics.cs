@@ -12,7 +12,7 @@ namespace Notch.Core;
 internal static class Ics
 {
     private const string Kind_ = "X-NOTCH-KIND", Done = "X-NOTCH-DONE", Shelved = "X-NOTCH-SHELVED",
-        Approx = "X-NOTCH-APPROX", DoneUntil = "X-NOTCH-DONE-UNTIL", Stamp = "yyyyMMdd'T'HHmmss";
+        Approx = "X-NOTCH-APPROX", Phone = "X-NOTCH-PHONE", DoneUntil = "X-NOTCH-DONE-UNTIL", Stamp = "yyyyMMdd'T'HHmmss";
 
     /// Simple 是 null：这件的重复方式我们表达不了，只能照着一次一次地看。Times 是这段时间里的每一次。
     public sealed record Item(string Uid, bool IsOurs, Event? Simple, TimeSpan Length, IReadOnlyList<Event> Times);
@@ -50,7 +50,7 @@ internal static class Ics
         return new Event(uid, Text(e.Summary) ?? "日程", start)
         {
             Kind = kind, Location = Text(e.Location), Note = Text(e.Description), RemindBefore = Math.Max(before, 0),
-            IsDone = X(Done) == "1", IsShelved = X(Shelved) == "1", Approx = X(Approx) == "1",
+            IsFromPhone = X(Kind_) is null || X(Phone) == "1", IsDone = X(Done) == "1", IsShelved = X(Shelved) == "1", Approx = X(Approx) == "1",
             DoneUntil = DateTime.TryParseExact(X(DoneUntil), Stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null,
         };
     }
@@ -94,22 +94,28 @@ internal static class Ics
         var isMoved = before is null || before.Start != e.Start || before.Repeat != e.Repeat;
         var isAlarmed = isMoved || before!.Kind != e.Kind || before.RemindBefore != e.RemindBefore
             || before.IsDone != e.IsDone || before.IsShelved != e.IsShelved || (before.Location is null) != (e.Location is null);
-        var names = new HashSet<string> { "DTSTAMP", Kind_, Done, Shelved, Approx, DoneUntil };
+        var names = new HashSet<string> { "DTSTAMP", Kind_, Done, Shelved, Approx, Phone, DoneUntil };
         if (isMoved) names.UnionWith(["DTSTART", "DTEND", "DURATION", "RRULE"]);
         if (before?.Title != e.Title) names.Add("SUMMARY");
         if (before?.Note != e.Note) names.Add("DESCRIPTION");
         // 换了地方，苹果记的旧地图位置也不能留。
         if (before?.Location != e.Location) names.UnionWith(["LOCATION", "X-APPLE-STRUCTURED-LOCATION"]);
 
+        // 属性要写在闹钟前面：我们的属性插在开头，闹钟插在末尾。
         var ours = Lines(fresh);
-        var added = Master(ours).Where(i => i.Depth == 0 ? names.Contains(Name(ours[i.Index])) : isAlarmed)
-            .Select(i => ours[i.Index]).ToList();
+        var added = Master(ours).Where(i => i.Depth == 0 ? names.Contains(Name(ours[i.Index])) : isAlarmed).ToList();
         var lines = Lines(old);
         var master = Master(lines).ToList();
-        var end = master[^1].Index + 1;
-        var gone = master.Where(i => i.Depth == 0 ? names.Contains(Name(lines[i.Index])) : isAlarmed).Select(i => i.Index).ToHashSet();
-        lines.InsertRange(end, added);
-        lines = [.. lines.Where((_, i) => i >= end || !gone.Contains(i))];
+        int first = master[0].Index, end = master[^1].Index + 1;
+        var kept = master.Where(i => i.Depth == 0 ? !names.Contains(Name(lines[i.Index])) : !isAlarmed).Select(i => lines[i.Index]);
+        lines =
+        [
+            .. lines.Take(first),
+            .. added.Where(i => i.Depth == 0).Select(i => ours[i.Index]),
+            .. kept,
+            .. added.Where(i => i.Depth > 0).Select(i => ours[i.Index]),
+            .. lines.Skip(end),
+        ];
         if (isMoved && !lines.Contains($"TZID:{Zone}"))
         {
             var zone = ours.SkipWhile(l => l != "BEGIN:VTIMEZONE").ToList();
@@ -158,6 +164,7 @@ internal static class Ics
                 _ => "FREQ=MONTHLY",
             });
         item.Properties.Set(Kind_, e.Kind == Kind.Todo ? "TODO" : "EVENT");
+        if (e.IsFromPhone) item.Properties.Set(Phone, "1");
         if (e.IsDone) item.Properties.Set(Done, "1");
         if (e.IsShelved) item.Properties.Set(Shelved, "1");
         if (e.Approx) item.Properties.Set(Approx, "1");

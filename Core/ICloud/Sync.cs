@@ -49,7 +49,8 @@ public sealed class CalendarSync(
             // 中途换了日历、断开了，这一轮出什么错都不算数。
             catch (Exception) when (token.IsCancellationRequested) { continue; }
             catch (SyncException e) { Trouble = e.Trouble; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Trouble = SyncTrouble.Server; }
+            // 存不上、读到怪东西：不能让它带着软件一起倒。
+            catch (Exception) { Trouble = SyncTrouble.Server; }
             Changed?.Invoke();
         }
     }
@@ -66,6 +67,7 @@ public sealed class CalendarSync(
             home = found;
         }
         catch (SyncException e) { return e.Trouble; }
+        catch (OperationCanceledException) { return null; }
         keepPassword(secret);
         save(settings() with { Account = account });
         Trouble = null;
@@ -84,19 +86,21 @@ public sealed class CalendarSync(
         Changed?.Invoke();
     }
 
-    /// 选记到哪个日历。本机还没做完、这个日历里又没有的，都传上去。
+    /// 选记到哪个日历。本机还没过去、这个日历里又没有的，都传上去。
     public Task ChooseAsync(string path)
     {
         Halt();
+        var open = agenda.Open(DateTime.Now).Select(e => e.Id).ToHashSet();
         foreach (var e in agenda.All.ToList())
         {
             if (e.IsReadOnly) { if (e.Calendar == path) agenda.Keep(e.Id, null); continue; }
             if (e.Href is not null && IsUnder(e.Href, path)) continue;
             agenda.Keep(e.Id, null);
-            if (e.IsDeleted) continue;
+            // 手机上建的还在原来的日历里，抄过去手机上就成两份了。
+            if (e.IsDeleted || e is { IsFromPhone: true, IsDirty: false, Href: not null }) continue;
             // 别的日历里已经有这个编号的，iCloud 不让再用，换一个。
             var id = e.Href is null ? e.Id : Guid.NewGuid().ToString("N");
-            agenda.Keep(id, e with { Id = id, Href = null, Etag = null, IsDirty = !e.IsDone });
+            agenda.Keep(id, e with { Id = id, Href = null, Etag = null, IsDirty = open.Contains(e.Id), IsFromPhone = false });
         }
         agenda.Commit();
         save(settings() with { Calendar = path });
@@ -119,6 +123,8 @@ public sealed class CalendarSync(
             return null;
         }
         catch (SyncException e) { return e.Trouble; }
+        // 建的时候用户点了别的，就算了。
+        catch (OperationCanceledException) { return null; }
     }
 
     /// 要不要提醒某个别的日历里的事。
@@ -150,16 +156,29 @@ public sealed class CalendarSync(
         token.ThrowIfCancellationRequested();
         var chosen = Chosen;
         dav.Writable = chosen?.Url;
+        // 一件、一个日历出错，别的照做，最后再报。
+        var isStuck = false;
         if (chosen is not null)
         {
-            await PullAsync(dav, chosen, true, token);
-            await PushAsync(dav, chosen, token);
+            isStuck |= !await Alone(PullAsync(dav, chosen, true, token));
+            isStuck |= !await PushAsync(dav, chosen, token);
         }
         var others = Calendars.Where(c => c != chosen && settings().SkippedCalendars?.Contains(c.Path) != true).ToList();
-        foreach (var calendar in others) await PullAsync(dav, calendar, false, token);
+        foreach (var calendar in others) isStuck |= !await Alone(PullAsync(dav, calendar, false, token));
         // 那边已经删掉的日历。
         foreach (var path in agenda.All.Where(e => e.IsReadOnly).Select(e => e.Calendar!).Distinct().ToList())
             if (Calendars.All(c => c.Path != path)) Replace(path, []);
+        if (isStuck) throw new SyncException(SyncTrouble.Server);
+    }
+
+    /// false 是只有这一个没办成。密码不对、没网、这一轮作废，往外抛。
+    private static async Task<bool> Alone(Task work)
+    {
+        try { await work; return true; }
+        catch (Exception e) when (e is not (OperationCanceledException or SyncException { Trouble: not SyncTrouble.Server }))
+        {
+            return false;
+        }
     }
 
     private async Task PullAsync(Dav dav, DavCalendar calendar, bool isChosen, CancellationToken token)
@@ -203,7 +222,7 @@ public sealed class CalendarSync(
             if (!isChosen)
             {
                 // 我们自己写的（换日历以前留下的），本机已经有了，不提醒两遍。
-                if (!item.IsOurs) See(path, item);
+                if (item.Times.Any(e => e.IsFromPhone)) See(path, item);
                 return;
             }
             var local = agenda.All.FirstOrDefault(e => !e.IsReadOnly && e.Href is not null && Plain(e.Href) == Plain(path))
@@ -256,22 +275,16 @@ public sealed class CalendarSync(
         agenda.Commit();
     }
 
-    private async Task PushAsync(Dav dav, DavCalendar calendar, CancellationToken token)
+    private async Task<bool> PushAsync(Dav dav, DavCalendar calendar, CancellationToken token)
     {
-        var isStuck = false;
+        var isAllDone = true;
         foreach (var id in agenda.All.Where(e => e is { IsDirty: true, IsReadOnly: false }).Select(e => e.Id).ToList())
         {
             token.ThrowIfCancellationRequested();
             if (agenda.Raw(id) is not { IsDirty: true } e) continue;
-            // 一件传不上去不耽误别的。
-            try
-            {
-                if (e.IsDeleted) await RemoveAsync(dav, calendar, e, token);
-                else await UploadAsync(dav, calendar, e, token);
-            }
-            catch (SyncException x) when (x.Trouble == SyncTrouble.Server) { isStuck = true; }
+            isAllDone &= await Alone(e.IsDeleted ? RemoveAsync(dav, calendar, e, token) : UploadAsync(dav, calendar, e, token));
         }
-        if (isStuck) throw new SyncException(SyncTrouble.Server);
+        return isAllDone;
     }
 
     private async Task UploadAsync(Dav dav, DavCalendar calendar, Event e, CancellationToken token)

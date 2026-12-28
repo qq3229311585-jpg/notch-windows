@@ -29,6 +29,8 @@ public sealed record Event(string Id, string Title, DateTime Start)
     /// 手机日历里的，只能看和提醒。Calendar 是哪个日历。
     public bool IsReadOnly { get; init; }
     public string? Calendar { get; init; }
+    /// 是在手机上建的。换记事的日历时不抄过去。
+    public bool IsFromPhone { get; init; }
     /// 在 iCloud 上的地址和版本。
     public string? Href { get; init; }
     public string? Etag { get; init; }
@@ -48,6 +50,8 @@ public sealed record Event(string Id, string Title, DateTime Start)
             };
             if (Repeat == Repeat.Weekdays && at.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
             if (at <= DoneUntil) continue;
+            // 过去了的那次日程就不管了，看下一次。
+            if (Kind == Kind.Event && now - at >= Agenda.Over) continue;
             if (at.AddMinutes(-RemindBefore) > now) return reached ?? at;
             reached = at;
         }
@@ -93,7 +97,7 @@ public sealed class Agenda
     /// 提醒错过了，几天之内还补弹。
     private static readonly TimeSpan Late = TimeSpan.FromDays(3);
     /// 日程开始这么久以后，就当过去了。
-    private static readonly TimeSpan Over = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan Over = TimeSpan.FromHours(1);
     /// 有地点就是要动身，提前几分钟叫一声。
     internal const int Travel = 10;
     private readonly string path;

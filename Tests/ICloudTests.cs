@@ -385,6 +385,72 @@ public class ICloudTests : IDisposable
         Assert.Single(agenda.Open(DateTime.Now));
     }
 
+    [Fact] public async Task 带闹钟的事改名字属性还在闹钟前面()
+    {
+        await Connect();
+        Add("a", "取快递");
+        await sync.RunAsync();
+        Change("a", e => e with { Title = "取大件" });
+        await sync.RunAsync();
+        Assert.Null(sync.Trouble);
+        var ics = Only();
+        Assert.True(ics.IndexOf("SUMMARY:取大件", StringComparison.Ordinal) < ics.IndexOf("BEGIN:VALARM", StringComparison.Ordinal));
+        Assert.True(ics.IndexOf("X-NOTCH-KIND", StringComparison.Ordinal) < ics.IndexOf("BEGIN:VALARM", StringComparison.Ordinal));
+    }
+
+    [Fact] public async Task 换日历时手机上建的不抄过去()
+    {
+        await Connect();
+        cloud.Phone("home", "p.ics", Ics("P", "看牙医", Soon));
+        cloud.Phone("home", "q.ics", Ics("Q", "开家长会", Soon.AddHours(2)));
+        await sync.RunAsync();
+        // 在软件里改过的手机日程，换走以后也还要提醒。
+        Change("Q", e => e with { Title = "开会" });
+        await sync.RunAsync();
+        await sync.ChooseAsync(FakeCloud.Home + "work/");
+        Assert.Empty(cloud.Files("work"));
+        Assert.Equal(["看牙医", "开会"], agenda.Open(DateTime.Now).Select(e => e.Title));
+        Assert.All(agenda.Open(DateTime.Now), e => Assert.True(e.IsReadOnly));
+    }
+
+    [Fact] public async Task 早就过去的日程不往上传()
+    {
+        Add("a", "开过的会", Kind.Event, DateTime.Today.AddDays(-9));
+        await Connect();
+        Assert.Empty(cloud.Files("home"));
+        Assert.NotNull(agenda.Find("a"));
+    }
+
+    [Fact] public async Task 一件总传不上不耽误别的日历()
+    {
+        cloud.Phone("work", "m.ics", Ics("M", "开周会", Soon));
+        cloud.Refused = body => body.Contains("传不上");
+        Add("a", "传不上");
+        Add("b", "取快递");
+        await Connect();
+        Assert.Equal(SyncTrouble.Server, sync.Trouble);
+        Assert.Single(cloud.Files("home"));
+        Assert.Contains(agenda.Open(DateTime.Now), e => e.Title == "开周会");
+    }
+
+    [Fact] public async Task 建日历的时候断开不出错()
+    {
+        await Connect(choose: false);
+        cloud.Before = (method, _) => { if (method == "MKCALENDAR") sync.Disconnect(); };
+        Assert.Null(await sync.CreateAsync());
+        Assert.Null(settings.Account);
+    }
+
+    [Fact] public void 每周的日程过了这次就看下一次()
+    {
+        var next = DateTime.Today.AddDays(1).AddHours(10);
+        agenda.Set([new("w", new Event("w", "上课", next.AddDays(-14)) { Kind = Kind.Event, Repeat = Repeat.Weekly, Location = "教室" })]);
+        var now = next.AddMinutes(-15);
+        Assert.Equal(next, Assert.Single(agenda.Open(now)).Current(now));
+        Assert.Contains(agenda.Reminders(now), r => r.Due.DateTime == next.AddMinutes(-10));
+        Assert.Equal(next, agenda.Find("w")!.Current(next.AddMinutes(30)));
+    }
+
     [Fact] public async Task 断开忘掉密码和只读日程本机记的留着()
     {
         cloud.Phone("work", "m.ics", Ics("M", "开周会", Soon));
