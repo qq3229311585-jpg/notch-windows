@@ -41,6 +41,14 @@ static class Film
             Take(name, notch, 3.8, w => w.Open(due), script);
         }
 
+        // 鼠标滚轮：碰一下只亮刻度，再滚两格，往回一格，停住。
+        {
+            var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
+            due.Snoozed += minutes => Console.WriteLine($"滚轮推迟了 {minutes} 分钟");
+            Take("刻度-滚轮", default, 4.6, w => w.Open(due),
+                [.. new[] { (0.8, -1), (1.5, -1), (1.8, -1), (2.2, 1) }.Select(x => (x.Item1, (Action<NotchWindow>)(w => w.MouseWheel(new(180, 60), new(0, x.Item2)))))]);
+        }
+
         var agenda = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
         foreach (var (name, notch) in new[] { ("换天", new Avalonia.Size(179, 32)), ("换天-Windows", default) })
         {
@@ -263,7 +271,7 @@ static class Film
             Check("提醒上横滑", After(0.3, -0.05, 4), (0, 1));
             Check("提醒上滑", After(0, -0.16, 6), (1, 0));
             Due(Kind.Todo);
-            Check("提醒上滚轮", (After(0, -1, 1), After(0, -1, 1), After(0, 1, 1)), ((0, 1), (0, 1), (0, 1)));
+            Check("提醒上滚轮", (After(0, -1, 1), After(0, -1, 1), After(0, 1, 1)), ((0, 0), (0, 1), (0, 1)));
             Due(Kind.Event);
             Check("日程不理横滑", After(0.3, 0, 6), (0, 0));
 

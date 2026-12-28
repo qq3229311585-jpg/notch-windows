@@ -229,6 +229,7 @@ public sealed class NotchWindow : Window
             (swiped, pulled, moved, isSideways, isUsed) = (0, 0, default, null, false);
             // 鼠标滚轮一下是整整一格，触摸板是一点一点的。
             isWheel = delta.X == 0 && Math.Abs(delta.Y) >= 1 && delta.Y == Math.Floor(delta.Y);
+            Log.Note($"开始滑：{delta}，{(isWheel ? "滚轮" : "触摸板")}，页面 {(IsOpen ? host.Child?.GetType().Name : "没开")}");
         }
         lastSwipe = now;
         if (isUsed) return;

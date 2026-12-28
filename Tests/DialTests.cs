@@ -109,17 +109,43 @@ public class DialTests
         Assert.Equal(1, settled());
     }
 
-    [Fact] public void 滚轮一下一格停800毫秒定()
+    [Fact] public void 滚轮第一下只亮出刻度再滚才一下一格()
     {
         var (dial, steps, settled) = Make();
         dial.Feed(1, Ms(0));
+        Assert.Empty(steps);
+        Assert.True(dial.IsPending);
         dial.Feed(1, Ms(300));
-        dial.Feed(-1, Ms(500));
+        dial.Feed(3, Ms(600));
+        dial.Feed(-1, Ms(900));
         Assert.Equal([1, 2, 1], steps);
-        dial.Tick(Ms(1299));
+        dial.Tick(Ms(2099));
         Assert.Equal(0, settled());
-        dial.Tick(Ms(1300));
+        dial.Tick(Ms(2100));
         Assert.Equal(1, settled());
+    }
+
+    [Fact] public void 滚轮碰一下什么都不选过一会儿自己收()
+    {
+        var (dial, steps, settled) = Make();
+        dial.Feed(1, Ms(0));
+        dial.Tick(Ms(2499));
+        Assert.Equal(0, settled());
+        dial.Tick(Ms(2500));
+        Assert.Equal(1, settled());
+        // 收了以后又滚，还是先亮出来。
+        dial.Feed(1, Ms(4000));
+        Assert.Empty(steps);
+    }
+
+    [Fact] public void 滚回起点不会马上收()
+    {
+        var (dial, _, settled) = Make();
+        foreach (var (delta, at) in new[] { (1, 0), (1, 300), (-1, 600) }) dial.Feed(delta, Ms(at));
+        dial.Tick(Ms(3000));
+        Assert.Equal(0, settled());
+        dial.Feed(1, Ms(3050));
+        Assert.Equal(1, dial.Index);
     }
 
     [Fact] public void 点哪格当场定()

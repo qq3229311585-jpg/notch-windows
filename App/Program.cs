@@ -22,7 +22,7 @@ public static class Program
 #if TRIAL
         Log.IsDetailed = true;
 #endif
-        Console.Error.WriteLine($"打开了，v0.5{(Log.IsDetailed ? " 测试版" : "")}，Windows {Environment.OSVersion.Version}");
+        Console.Error.WriteLine($"打开了，v0.6{(Log.IsDetailed ? " 测试版" : "")}，Windows {Environment.OSVersion.Version}");
 #endif
         AppBuilder.Configure<NotchApp>()
             .UsePlatformDetect()

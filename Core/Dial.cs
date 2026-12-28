@@ -7,11 +7,15 @@ public sealed class Dial(int count)
     public const double Distance = 0.84;
     private static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(120);
     private static readonly TimeSpan Release = TimeSpan.FromMilliseconds(450);
-    private static readonly TimeSpan WheelRelease = TimeSpan.FromMilliseconds(800);
+    private static readonly TimeSpan WheelRelease = TimeSpan.FromMilliseconds(1200);
+    /// 滚轮停在起点上时多等一会儿再收，不然来回滚几下刻度就一闪一闪。
+    private static readonly TimeSpan WheelRest = TimeSpan.FromMilliseconds(2500);
 
     private double moved, peak, previous;
     private int flat;
     private bool isWheel, isCoasting;
+    /// 刻度亮着没有。滚轮的第一下只把它亮出来，碰一下不能就选上了。
+    private bool isAwake;
     /// 上一下是什么时候，不要的那些也算：用来分出新的一次滑动。
     private TimeSpan? last;
     /// 过了这个点还没动，就算松手。
@@ -37,7 +41,13 @@ public sealed class Dial(int count)
             (peak, previous, flat) = (0, 0, 0);
         }
         last = now;
-        if (isWheel) { Step(Math.Sign(delta), now); return; }
+        if (isWheel)
+        {
+            if (isAwake) Step(Math.Sign(delta), now);
+            else (isAwake, settleAt) = (true, now + WheelRest);
+            return;
+        }
+        isAwake = true;
 
         var was = previous;
         previous = size;
@@ -66,7 +76,7 @@ public sealed class Dial(int count)
     public void Step(int by, TimeSpan now)
     {
         Move(Index + by);
-        settleAt = now + WheelRelease;
+        settleAt = now + (Index == 0 ? WheelRest : WheelRelease);
     }
 
     /// 点了哪格就是哪格，当场定。
@@ -94,6 +104,7 @@ public sealed class Dial(int count)
     {
         moved = 0;
         settleAt = null;
+        isAwake = false;
         Settled?.Invoke();
     }
 }
