@@ -1,5 +1,8 @@
 namespace Notch.Core;
 
+/// 触摸板上是手指在动，还是手指走了剩下的惯性。Windows 不说，就是 Unknown。
+public enum Touch { Unknown, Began, Moving, Coasting }
+
 /// 两根手指左右滑翻页，滑一次只翻一页，用多大力都一样。
 /// 难在认出「又滑了一次」：手指抬起后还有一长串惯性，软件卡一下时几下会挤到一起，都不能算。
 public sealed class Flip(int count)
@@ -10,6 +13,8 @@ public sealed class Flip(int count)
     private static readonly TimeSpan Gap = TimeSpan.FromMilliseconds(120);
     /// 刚翻完这一会儿，什么都不算。人手没有这么快的第二次，卡住时挤到一起的也在这里面。
     private static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(280);
+    /// 正滑着，两下之间隔这么久就算断了一下。
+    private static readonly TimeSpan Skip = TimeSpan.FromMilliseconds(40);
     /// 快慢看这一段里一共滑了多远。只看一下的话，两下并成一下就像忽然变快。
     private static readonly TimeSpan Window = TimeSpan.FromMilliseconds(70);
     /// 这一段里至少滑这么远才算手在动，惯性的尾巴到不了。
@@ -19,6 +24,8 @@ public sealed class Flip(int count)
     private double moved, peak, low;
     private bool isWheel, isSpent;
     private TimeSpan? last, flipped;
+    private double before;
+    private Touch was;
 
     public int Index { get; private set; }
     /// 离下一页还差多少，-1 到 1。到头了只留一点被拉住的感觉。翻过以后是 0。
@@ -26,12 +33,17 @@ public sealed class Flip(int count)
     public event Action<int>? Stepped;
 
     /// delta 正是往后一页的方向。at 是手指动的那一刻，不是软件收到的那一刻。
-    public void Feed(double delta, TimeSpan at)
+    public void Feed(double delta, TimeSpan at, Touch touch = Touch.Unknown)
     {
         if (delta == 0) return;
-        var isHeld = at - flipped < Hold;
-        var isFresh = last is not { } before || at - before > Gap;
-        last = at;
+        // 系统说得准就听系统的：手指放上来才是新的一次。
+        var isTold = touch != Touch.Unknown;
+        var isHeld = !isTold && at - flipped < Hold;
+        var since = at - last;
+        var isFresh = since is not { } gap || gap > Gap || touch == Touch.Began || (touch == Touch.Moving && was == Touch.Coasting);
+        // 惯性断了一小下接着来，快慢没变，不是新的一次。把前面的挪过来接上，快慢才看得准。
+        if (since > Skip && Math.Abs(delta) / before is > 0.5 and < 1.5) Bridge(since.Value - TimeSpan.FromMilliseconds(16));
+        (last, was, before) = (at, touch, Math.Abs(delta));
         // 鼠标滚轮每一下都是整整一格，触摸板碰巧整一下，接着就不整了。
         var isWhole = Math.Abs(delta) >= 1 && delta == Math.Floor(delta);
         if (isFresh && !isHeld) Begin();
@@ -45,7 +57,7 @@ public sealed class Flip(int count)
 
         recent.Enqueue((at, delta));
         while (at - recent.Peek().At > Window) recent.Dequeue();
-        if (isSpent && !IsAgain(isHeld)) return;
+        if (isSpent && (isTold || !IsAgain(isHeld))) return;
 
         moved += delta;
         if (Math.Abs(moved) >= Distance && Index + Math.Sign(moved) is var next && next >= 0 && next < count)
@@ -72,6 +84,15 @@ public sealed class Flip(int count)
         Begin();
         moved = already;
         return true;
+    }
+
+    private void Bridge(TimeSpan by)
+    {
+        for (var i = recent.Count; i > 0; i--)
+        {
+            var (at, delta) = recent.Dequeue();
+            recent.Enqueue((at + by, delta));
+        }
     }
 
     private void Spend(TimeSpan at)

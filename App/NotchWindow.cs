@@ -1,3 +1,4 @@
+using Notch.Core;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -40,7 +41,7 @@ public sealed class NotchWindow : Window
     private Vector moved;
     /// 这一次滑动认的是哪个方向，开头定了就不变。
     private bool? isSideways;
-    private bool isWheel;
+    private bool isWheel, hasBegun;
     private DateTime lastSwipe;
     /// 鼠标算到多高。清单换到没事的一天会变矮，鼠标不能因此算离开了，所以清单只往高了算。
     private double reach;
@@ -76,17 +77,18 @@ public sealed class NotchWindow : Window
         {
             e.Handled = true;
             // 用系统记的时间：软件卡一下时几下会一起到，照收到的时间算会认错。
-            Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp));
+            Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp), desktop.Touch);
         };
         SizeChanged += (_, _) => Place();
     }
 
-    private void Wheel(Vector delta, TimeSpan at)
+    private void Wheel(Vector delta, TimeSpan at, Touch touch)
     {
         var now = DateTime.UtcNow;
         // 停过一下就是新的一次。滑过头带出来的惯性不会又算一次，因为那时已经收起来了。
-        if (now - lastSwipe > TimeSpan.FromMilliseconds(250))
+        if (now - lastSwipe > TimeSpan.FromMilliseconds(250) || touch == Touch.Began)
         {
+            hasBegun = touch == Touch.Began;
             (swiped, moved, isSideways) = (0, default, null);
             // 鼠标滚轮一下是整整一格，触摸板是一点一点的。
             isWheel = delta.X == 0 && Math.Abs(delta.Y) >= 1 && delta.Y == Math.Floor(delta.Y);
@@ -94,15 +96,17 @@ public sealed class NotchWindow : Window
         lastSwipe = now;
         var page = host.Child as ITurnable;
         // 滚轮往下是往后。
-        if (isWheel && page?.Turn(-delta.Y, at) == true) return;
+        if (isWheel && page?.Turn(-delta.Y, at, touch) == true) return;
         if (isSideways is null)
         {
             moved += delta;
             if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 0.1) return;
             isSideways = Math.Abs(moved.X) > Math.Abs(moved.Y);
             delta = moved;
+            // 头几下攒着认方向，手指放上来那一下要补给页面。
+            if (hasBegun) touch = Touch.Began;
         }
-        if (isSideways == true) { page?.Turn(delta.X * page.Rightward, at); return; }
+        if (isSideways == true) { page?.Turn(delta.X * page.Rightward, at, touch); return; }
         // 手指往上，内容跟着往上，这个数是负的。
         swiped = Math.Min(0, swiped + delta.Y);
         if (swiped > -SwipeLength || !IsOpen) return;

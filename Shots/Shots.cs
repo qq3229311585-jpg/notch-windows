@@ -37,9 +37,9 @@ Shoot("4e-推迟过", new DuePage(new Reminder("a", "下楼吃饭", now.AddMinut
 var hovered = Due();
 Shoot("4a-到点-刻度", hovered, _ => hovered.IsPointed = true);
 var swiped = Due();
-Shoot("4b-到点-滑到一半", swiped, _ => swiped.Turn(0.84 + 0.6, default), 200);
+Shoot("4b-到点-滑到一半", swiped, _ => swiped.Turn(0.84 + 0.6, default, default), 200);
 var far = Due();
-Shoot("4c-到点-最后一格", far, _ => far.Turn(2.6, default), 400);
+Shoot("4c-到点-最后一格", far, _ => far.Turn(2.6, default, default), 400);
 Shoot("4d-日程快到了", new DuePage(new("b", "去科技馆开会", now, "科技馆 519") { Start = now.AddMinutes(10), Kind = Kind.Event }, now));
 Shoot("5-名字很长", new DuePage(new("b", "把这个月的报销单和发票一起交到三楼财务", now.AddMinutes(-12), "带上发票原件\n三楼 302 找王会计\n第三行放不下"), now));
 var done = Due();
@@ -61,7 +61,7 @@ List("7c2-清单-收走以后", Sample.Full, (window, page) =>
 }, after: 1600);
 List("7d-清单-超过6件", Sample.Many);
 List("7e-清单-没事", []);
-List("7f-清单-明天", Sample.Full, (_, page) => page.Turn(0.84, default));
+List("7f-清单-明天", Sample.Full, (_, page) => page.Turn(0.84, default, default));
 List("7g-清单-别的天没事", Sample.Full, (_, page) => page.Jump(3));
 List("7h-清单-音乐", Sample.Full, media: new MediaSession("cloudmusic.exe", "晴天", "周杰伦", true,
     TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(269)) { Cover = Cover() });

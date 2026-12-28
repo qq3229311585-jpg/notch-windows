@@ -74,6 +74,21 @@ public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
     public ISpeaker Speaker { get; } = new MacSpeaker();
     public bool? StartsWithSystem { get => null; set { } }
 
+    public Core.Touch Touch
+    {
+        get
+        {
+            var app = Get(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+            var e = Get(app, sel_registerName("currentEvent"));
+            const nint scroll = 22;
+            if (e == 0 || Get(e, sel_registerName("type")) != scroll) return Core.Touch.Unknown;
+            if (Get(e, sel_registerName("momentumPhase")) != 0) return Core.Touch.Coasting;
+            var phase = Get(e, sel_registerName("phase"));
+            // 1 是刚放上来，4 是在动；鼠标滚轮没有这个，是 0。
+            return phase == 0 ? Core.Touch.Unknown : (phase & 1) != 0 ? Core.Touch.Began : Core.Touch.Moving;
+        }
+    }
+
     /// 平时不进程序坞。设置开着时露出来，去浏览器抄完密码才切得回来。
     public bool HasWindow
     {

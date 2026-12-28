@@ -107,4 +107,31 @@ public class FlipTests
         Feed(flip, 0, [1, 1.1, 1.3, 2, .. Enumerable.Range(0, 60).Select(i => 1.5 * Math.Pow(0.94, i))]);
         Assert.Equal(1, flip.Index);
     }
+
+    [Fact] public void 惯性断了一小下接着来不算新的()
+    {
+        foreach (var pause in new[] { 30, 60, 80, 100 })
+            foreach (var after in new[] { 10, 16, 24, 32 })
+            {
+                var flip = new Flip(7);
+                double[] tail = [.. Enumerable.Range(0, 60).Select(i => 2.5 * Math.Pow(0.94, i))];
+                var t = Feed(flip, 0, [0.5, 1.25, 2.25, 2.75, 3, 2.75, .. tail[..after]]);
+                Feed(flip, t + pause, tail[after..]);
+                Assert.True(flip.Index == 1, $"第 {after} 下断 {pause} 毫秒，翻了 {flip.Index} 页");
+            }
+    }
+
+    [Fact] public void 系统说了手指和惯性就照它的()
+    {
+        var flip = new Flip(7);
+        var t = 0.0;
+        // 一下紧接一下，中间不停，惯性里还忽快忽慢，全听系统的。
+        for (var n = 0; n < 4; n++)
+        {
+            flip.Feed(0.3, Ms(t += 16), Touch.Began);
+            foreach (var d in new[] { 0.5, 1, 1.2 }) flip.Feed(d, Ms(t += 16), Touch.Moving);
+            foreach (var d in new[] { 1.5, 0.2, 2, 0.1, 1.5 }) flip.Feed(d, Ms(t += 16), Touch.Coasting);
+        }
+        Assert.Equal(4, flip.Index);
+    }
 }

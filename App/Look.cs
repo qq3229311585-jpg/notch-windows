@@ -18,7 +18,7 @@ public interface ITurnable
     /// 手指往右算往后是 1，往左是 -1。
     int Rightward { get; }
     /// delta 正是往后一格。at 是手指动的那一刻。false 是这页没什么可滑的。
-    bool Turn(double delta, TimeSpan at);
+    bool Turn(double delta, TimeSpan at, Touch touch);
 }
 
 /// 颜色、字，和几个小零件，照着 Mac 版来。

@@ -96,9 +96,9 @@ public sealed class TodayPage : StackPanel, ITurnable
 
     public int Rightward => -1;
 
-    public bool Turn(double delta, TimeSpan at)
+    public bool Turn(double delta, TimeSpan at, Touch touch)
     {
-        flip.Feed(delta, at);
+        flip.Feed(delta, at, touch);
         // 跟着手指偏一点，没滑够就弹回来，翻过去了也归位。
         mover.RenderTransform = Shift(-Pulled * flip.Pull);
         loosen.Stop();

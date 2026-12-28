@@ -20,6 +20,8 @@ public interface IDesktop : IDisposable
     bool? StartsWithSystem { get; set; }
     /// 开着一个真窗口：要能切换过去，也要跑到别的软件前面。
     bool HasWindow { set; }
+    /// 正收到的这一下滑动，是手指还是惯性。
+    Core.Touch Touch { get; }
     /// 弹窗的上边在屏幕多高的地方。Windows 就是最顶上；Mac 上试的时候要让开菜单栏。
     double Top { get; }
     /// 正等用户点头：这时按回车就是同意，Esc 就是不要。不等的时候绝不碰这两个键。
