@@ -65,6 +65,47 @@ public sealed record Event(string Id, string Title, DateTime Start)
         return RemindBefore > 0 ? $"{text}，提前 {RemindBefore} 分钟提醒" : text;
     }
 
+    /// 记好了那一页用的短写法，一行放得下。
+    public string Brief(DateTime now)
+    {
+        var day = Repeat switch
+        {
+            Repeat.Daily => "每天",
+            Repeat.Weekdays => "工作日",
+            Repeat.Weekly => $"每周{Week(Start)}",
+            Repeat.Monthly => $"每月{Start.Day}日",
+            _ => DayName(Start, now) ?? $"{Start.Month}月{Start.Day}日",
+        };
+        var text = Approx ? $"{day}约 {Start:HH:mm}" : $"{day} {Start:HH:mm}";
+        return RemindBefore > 0 ? $"{text}，提前 {RemindBefore} 分钟" : text;
+    }
+
+    /// 今天、明天、后天、周几、下周几。过去的和再远的没有叫法，是 null。
+    public static string? DayName(DateTime day, DateTime now)
+    {
+        var days = (day.Date - now.Date).Days;
+        if (days < 0) return null;
+        if (days < 3) return days == 0 ? "今天" : days == 1 ? "明天" : "后天";
+        var monday = now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7));
+        return ((day.Date - monday).Days / 7) switch { 0 => $"周{Week(day)}", 1 => $"下周{Week(day)}", _ => null };
+    }
+
+    /// 这一天轮到的钟点。那天没有，或者那一次已经做完了，是 null。
+    public DateTime? On(DateTime day)
+    {
+        var date = day.Date;
+        if (Repeat == Repeat.None) return Start.Date == date ? Start : null;
+        var isDue = date >= Start.Date && Repeat switch
+        {
+            Repeat.Weekdays => date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday),
+            Repeat.Weekly => (date - Start.Date).Days % 7 == 0,
+            Repeat.Monthly => Start.AddMonths((date.Year - Start.Year) * 12 + date.Month - Start.Month).Date == date,
+            _ => true,
+        };
+        var at = date + Start.TimeOfDay;
+        return isDue && !(at <= DoneUntil) ? at : null;
+    }
+
     internal static char Week(DateTime day) => "日一二三四五六"[(int)day.DayOfWeek];
 
     private static string Day(DateTime day, DateTime now) => (day.Date - now.Date).Days switch
@@ -118,6 +159,22 @@ public sealed class Agenda
     public IReadOnlyList<Event> Open(DateTime now) => [.. events.Values
         .Where(e => !e.IsDone && (e.IsShelved || now - e.Current(now) < (e.Kind == Kind.Event ? Over : Late)))
         .OrderBy(e => e.Current(now)).ThenBy(e => e.Id)];
+
+    /// 清单里某一天排着的。跟 Open 不一样：今天过去了的日程还留着，重复的事哪天有就哪天列。
+    /// 今天还带上前几天没做的提醒。
+    public IReadOnlyList<(Event Event, DateTime At)> Day(DateTime day, DateTime now)
+    {
+        var list = new List<(Event Event, DateTime At)>();
+        foreach (var e in events.Values.Where(e => !e.IsDone && !e.IsShelved))
+        {
+            if (e.On(day) is { } at) list.Add((e, at));
+            else if (day.Date == now.Date && e.Kind == Kind.Todo && e.Current(now) is var late && late.Date < now.Date && now - late < Late)
+                list.Add((e, late));
+        }
+        return [.. list.OrderBy(x => x.At).ThenBy(x => x.Event.Id)];
+    }
+
+    public IReadOnlyList<Event> Shelved => [.. events.Values.Where(e => e.IsShelved && !e.IsDone).OrderBy(e => e.Start).ThenBy(e => e.Id)];
 
     public IEnumerable<Reminder> Reminders(DateTime now)
     {
