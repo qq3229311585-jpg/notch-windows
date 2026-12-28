@@ -151,7 +151,8 @@ public sealed class DuePage : StackPanel, ITurnable
         var isEvent = reminder.Kind == Kind.Event;
         // 还没到的往上取整，早到的几秒不算少一分钟。
         var late = (int)Math.Floor((now - reminder.Start).TotalMinutes);
-        if (late != 0) time.Text = Span(Math.Abs(late)) + (late > 0 ? "前" : "后");
+        // 提醒弹出来就是现在该做，推迟过、晚弹了都不提晚了多久。日程才说开始多久了。
+        if (late < 0 || (late > 0 && isEvent)) time.Text = Span(Math.Abs(late)) + (late > 0 ? "前" : "后");
         var indent = isEvent ? 18 : 57;
         Children.Add(Look.Row(isEvent ? new Border { Width = 4, MinHeight = 30, CornerRadius = new CornerRadius(2), Background = Look.Tint } : tile, name, time));
         Fuse = isEvent ? new FuseLine(ReminderQueue.Stay) : ruler = new Ruler();

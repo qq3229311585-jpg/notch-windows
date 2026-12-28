@@ -33,6 +33,7 @@ Shoot("3g-没网", Pages.Message("没连上网", "刚才那句还留着", Look.B
 
 DuePage Due() => new(package, now);
 Shoot("4-到点", Due());
+Shoot("4e-推迟过", new DuePage(new Reminder("a", "下楼吃饭", now.AddMinutes(-20)), now));
 var hovered = Due();
 Shoot("4a-到点-刻度", hovered, _ => hovered.IsPointed = true);
 var swiped = Due();
