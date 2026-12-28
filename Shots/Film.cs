@@ -1,10 +1,13 @@
 // 用真的窗口代码把几段动画录成一张张图。用法：dotnet run --project Shots -- 输出文件夹 动效 [名字]
 using System.Diagnostics;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Notch;
 using Notch.Core;
 using Notch.Platform;
@@ -28,7 +31,7 @@ static class Film
             var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
             // 鼠标进来，往右滑两格带一点惯性，松手。
             var script = new List<(double, Action<NotchWindow>)> { (0.8, _ => due.IsPointed = true) };
-            double[] swipe = [0.1, 0.15, 0.2, 0.2, 0.15, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.08, 0.05, 0.03];
+            double[] swipe = [0.1, 0.15, 0.2, 0.2, 0.2, 0.2, 0.18, 0.16, 0.15, 0.14, 0.08, 0.05, 0.03];
             for (var i = 0; i < swipe.Length; i++)
             {
                 var x = swipe[i];
@@ -46,6 +49,37 @@ static class Film
             foreach (var (start, x) in new[] { (1.0, -0.3), (2.0, -0.3), (3.0, 0.3) })
                 for (var i = 0; i < 4; i++) script.Add((start + i * 0.04, w => w.MouseWheel(new(180, 80), new(x, 0))));
             Take(name, notch, 4.0, w => w.Open(list), script);
+        }
+
+        // 一口气滑过三天。
+        {
+            var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
+            var script = new List<(double, Action<NotchWindow>)>();
+            for (var i = 0; i < 9; i++) script.Add((1.0 + i * 0.05, w => w.MouseWheel(new(180, 80), new(-0.29, 0))));
+            Take("换三天", new(179, 32), 2.4, w => w.Open(list), script);
+        }
+
+        // 勾掉一件以后清单怎么变高变矮：超过 6 件的、只有一件的。
+        foreach (var (name, events) in new[] { ("勾掉-很多", Sample.Many), ("勾掉-唯一", [Sample.Full[2]]) })
+        {
+            var mine = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), events);
+            TodayPage list = null!;
+            list = new TodayPage(mine, () => Sample.Now, "Ctrl + L", (e, at) =>
+            {
+                var before = mine.Set([new(e.Id, e.Finish(at > Sample.Now ? at : Sample.Now))]);
+                list.Update();
+                return () => { };
+            }, _ => { });
+            Take(name, default, 2.8, w => w.Open(list),
+            [
+                (0.8, w =>
+                {
+                    var title = list.GetVisualDescendants().OfType<StrikeText>().First(t => t.Title == (name == "勾掉-唯一" ? "去洗澡" : "取快递"));
+                    var at = new Avalonia.Point(90, title.TranslatePoint(new(0, title.Bounds.Height / 2), w)!.Value.Y);
+                    w.MouseDown(at, MouseButton.Left);
+                    w.MouseUp(at, MouseButton.Left);
+                }),
+            ]);
         }
 
         // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算；提醒和清单横着滑归页面。

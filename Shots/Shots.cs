@@ -66,7 +66,44 @@ List("7h-清单-音乐", Sample.Full, media: new MediaSession("cloudmusic.exe", 
 List("7i-清单-视频", [], media: new MediaSession("bilibili.exe", "【4K】一口气看完故宫建成的六百年历史全纪录", "", false,
     TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(700)));
 
-void List(string name, Event[] events, Action<Window, TodayPage>? act = null, MediaSession? media = null, int after = 700)
+// 点得对不对：撤销、点数字、点日子的点。
+List("检查-撤销", Sample.Full, (window, page) =>
+{
+    var at = Row(window, page, "下楼吃饭", 110);
+    Click(window, at);
+    Run(300);
+    Click(window, at);
+}, after: 1600, check: (page, agenda) =>
+    Check("撤销", agenda.Find("下楼吃饭") == Sample.Full[1] && page.GetVisualDescendants().OfType<StrikeText>().Any(t => t.Title == "下楼吃饭")));
+var clicked = Due();
+var chosen = new List<int>();
+clicked.Snoozed += chosen.Add;
+Shoot("检查-点数字", clicked, window =>
+{
+    clicked.IsPointed = true;
+    Run(600);
+    var line = clicked.GetVisualDescendants().OfType<Ruler>().First();
+    Click(window, line.TranslatePoint(new(line.Bounds.Width * 0.57, 18), window)!.Value);
+});
+Check("点数字", chosen.SequenceEqual([10]) && clicked.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "10 分钟后"));
+List("检查-点日子", Sample.Full, (window, _) => Click(window, new(323, 34)),
+    check: (page, _) => Check("点日子", page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "周五")));
+
+static void Check(string name, bool isRight) => Console.WriteLine($"{name}：{(isRight ? "对" : "不对")}");
+
+static void Click(Window window, Point at)
+{
+    window.MouseDown(at, MouseButton.Left);
+    window.MouseUp(at, MouseButton.Left);
+}
+
+static void Run(int milliseconds)
+{
+    for (var i = 0; i < milliseconds / 40; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+}
+
+void List(string name, Event[] events, Action<Window, TodayPage>? act = null, MediaSession? media = null, int after = 700,
+    Action<TodayPage, Agenda>? check = null)
 {
     var agenda = Sample.Agenda(Path.Combine(folder, "数据-" + name), events);
     TodayPage page = null!;
@@ -77,6 +114,7 @@ void List(string name, Event[] events, Action<Window, TodayPage>? act = null, Me
         return () => { agenda.Set(before); page.Update(); };
     }, _ => { }) { Media = media };
     Shoot(name, page, act is null ? null : window => act(window, page), after);
+    check?.Invoke(page, agenda);
 }
 
 /// 名字是这个的那一行，横着第 x 个像素。
@@ -119,9 +157,4 @@ void Shoot(string name, Control page, Action<Window>? act = null, int after = 70
     using var file = File.Create(Path.Combine(folder, name + ".png"));
     frame.Save(file, new PngBitmapEncoderOptions());
     window.Close();
-
-    static void Run(int milliseconds)
-    {
-        for (var i = 0; i < milliseconds / 40; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
-    }
 }

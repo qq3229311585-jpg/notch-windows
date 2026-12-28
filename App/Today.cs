@@ -30,8 +30,8 @@ public sealed class TodayPage : StackPanel, ITurnable
     private readonly Dial dial = new(Days);
     private readonly TextBlock title = Look.One("", 20, true);
     private readonly Border[] dots = new Border[Days];
-    private readonly Panel body = new() { ClipToBounds = true };
-    private readonly StackPanel music = new();
+    private readonly Gliding body = new();
+    private readonly Gliding music = new();
     private Control? current;
     private object[] shownRows = [];
     /// 刚勾掉、还没收走的，数据里已经没有了，这里先留着。
@@ -146,6 +146,9 @@ public sealed class TodayPage : StackPanel, ITurnable
         object[] signature = [day, bead, hidden, .. entries];
         if (direction == 0 && signature.SequenceEqual(shownRows)) { ShowMedia(); return; }
         shownRows = signature;
+        // 换了一天，行都重新做，免得带着上回鼠标停过的样子；正在收走的那行留着。
+        if (direction != 0) foreach (var key in rows.Keys.Except(completing.Keys).ToList()) rows.Remove(key);
+        var height = body.Bounds.Height;
         var page = Page(day, entries, bead, hidden);
         if (direction == 0 || current is null)
         {
@@ -154,28 +157,21 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
         else _ = SlideAsync(current, page, direction);
         current = page;
+        body.Glide(height, page);
         ShowMedia();
     }
 
-    /// 旧的一天滑出去，新的滑进来，高度跟着变。
+    /// 旧的一天滑出去，新的滑进来。
     private async Task SlideAsync(Control old, Control page, int direction)
     {
-        var from = body.Bounds.Height;
-        page.Measure(new Size(body.Bounds.Width, double.PositiveInfinity));
-        var to = page.DesiredSize.Height;
-        body.Transitions = null;
-        body.Height = from;
-        old.IsHitTestVisible = false;
+        // 滑着的时候鼠标正停在上面，那一行等滑完再展开。
+        old.IsHitTestVisible = page.IsHitTestVisible = false;
         // 上一次还没滑完就又滑了，更早的那页直接拿掉。
         foreach (var gone in body.Children.Where(c => c != old).ToList()) body.Children.Remove(gone);
         body.Children.Add(page);
-        body.Transitions = [Look.Glide(Layoutable.HeightProperty, 220)];
-        body.Height = to;
-        await Task.WhenAll(Move(old, 0, -24 * direction, 1, 0), Move(page, 24 * direction, 0, 0, 1));
+        await Task.WhenAll(Move(old, 0, -24 * direction, old.Opacity, 0), Move(page, 24 * direction, 0, 0, 1));
         body.Children.Remove(old);
-        if (current != page) return;
-        body.Transitions = null;
-        body.Height = double.NaN;
+        if (current == page) page.IsHitTestVisible = true;
 
         static Task Move(Control part, double from, double to, double was, double will)
         {
@@ -332,6 +328,9 @@ public sealed class TodayPage : StackPanel, ITurnable
                 leaving!.Stop();
                 leaving = null;
                 hit.IsHitTestVisible = false;
+                // 收的时候底色和串着它的线先撤掉，不然会剩半截。
+                back.Background = null;
+                tick.IsLeaving = true;
                 row.Height = row.Bounds.Height;
                 row.ClipToBounds = true;
                 row.Transitions = [Look.Glide(Layoutable.HeightProperty, 200), Look.Glide(Visual.OpacityProperty, 200)];
@@ -353,6 +352,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         var isSameCover = (media?.Cover ?? []).AsSpan().SequenceEqual(cover ?? []);
         if (Equals(now, shownMedia) && isSameCover) return;
         shownMedia = now;
+        var height = music.Bounds.Height;
         if (!isSameCover)
         {
             cover = media?.Cover;
@@ -361,7 +361,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
         music.Children.Clear();
         ring = null;
-        if (media is null) return;
+        if (media is null) { music.Glide(height, null); return; }
 
         var art = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Look.Glass };
         if (picture is not null) art.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
@@ -382,6 +382,34 @@ public sealed class TodayPage : StackPanel, ITurnable
         var line = Look.Row(art, words, buttons);
         line.Margin = new Thickness(0, 18, 0, 0);
         music.Children.Add(line);
+        music.Glide(height, line);
+    }
+
+    /// 里面的东西换了，高度从原来的慢慢变到新的，黑块才跟得顺。
+    private sealed class Gliding : Panel
+    {
+        private int turn;
+
+        public Gliding() => ClipToBounds = true;
+
+        public async void Glide(double from, Control? next)
+        {
+            var mine = ++turn;
+            Transitions = null;
+            Height = double.NaN;
+            // 还没摆出来过，没什么好过渡的。
+            if (Bounds.Width == 0) return;
+            next?.Measure(new Size(Bounds.Width, double.PositiveInfinity));
+            var to = next?.DesiredSize.Height ?? 0;
+            if (Math.Abs(to - from) < 0.5) return;
+            Height = from;
+            Transitions = [Look.Glide(HeightProperty, 220)];
+            Height = to;
+            await Task.Delay(240);
+            if (mine != turn) return;
+            Transitions = null;
+            Height = double.NaN;
+        }
     }
 
     /// 从第一个记号穿到最后一个的细线，到记号跟前断开，像串起来的珠子。
@@ -402,6 +430,7 @@ public sealed class TodayPage : StackPanel, ITurnable
             (Point Center, double Half)? last = null;
             foreach (var mark in marks)
             {
+                if (mark is Tick { IsLeaving: true }) continue;
                 if (mark.TranslatePoint(new Point(mark.Bounds.Width / 2, mark.Bounds.Height / 2), this) is not { } center) continue;
                 var half = mark.Bounds.Height / 2 + 3;
                 if (last is { } from && center.Y - half > from.Center.Y + from.Half)
@@ -440,6 +469,8 @@ public sealed class TodayPage : StackPanel, ITurnable
             this.isDashed = isDashed;
             Width = Height = 14;
         }
+
+        public bool IsLeaving { get; set; }
 
         public bool IsDone
         {
