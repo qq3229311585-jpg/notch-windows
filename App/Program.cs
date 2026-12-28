@@ -547,6 +547,15 @@ public sealed class NotchApp : Application
     {
         var now = DateTime.Now;
         asked = plan.Question is null ? null : plan;
+        // 点名要记到哪个日历。对不上就照平常记，跟他说一声。
+        string? note = null;
+        for (var i = 0; i < plan.Added.Count; i++)
+        {
+            if (!plan.Named.TryGetValue(plan.Added[i].Id, out var name)) continue;
+            if (calendars.Chosen is null) note = "没连手机日历，先记在电脑上";
+            else if (calendars.Named(name) is { } box) plan.Added[i] = plan.Added[i] with { Into = box == calendars.Chosen ? null : box.Path };
+            else note = $"没有叫「{name}」的日历，记到「{calendars.Chosen.Name}」了";
+        }
         // 新记的、做完的直接算数，留几秒能撤销。
         var changes = plan.Added.Select(e => new KeyValuePair<string, Event?>(e.Id, e))
             .Concat(plan.Finished.Select(e => new KeyValuePair<string, Event?>(e.Id, e.Finish(now)))).ToList();
@@ -582,7 +591,7 @@ public sealed class NotchApp : Application
         {
             var count = added.Count + finished.Count;
             Control? page = null;
-            Show(page = Pages.Saved(added, finished, plan.Question, now, e =>
+            Show(page = Pages.Saved(added, finished, plan.Question ?? note, now, e =>
             {
                 if (count == 1) asked = null;
                 if (Save([new(e.Id, before![e.Id])]) is null) return;
@@ -593,7 +602,7 @@ public sealed class NotchApp : Application
                     Wrap(DoneKind.Undone, 0.32);
                 }
                 else ShowSaved([.. added.Where(x => x.Id != e.Id)], [.. finished.Where(x => x.Id != e.Id)]);
-            }), plan.Question is not null ? 20 : 4 + 2 * count);
+            }, e => calendars.Calendars.FirstOrDefault(c => c.Path == e.Into)?.Name), plan.Question is not null ? 20 : 4 + 2 * count);
         }
     }
 

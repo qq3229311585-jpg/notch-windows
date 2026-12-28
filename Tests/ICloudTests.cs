@@ -540,6 +540,54 @@ public class ICloudTests : IDisposable
         return agenda.Find(id)!;
     }
 
+    [Fact] public async Task 点名的日历只碰我们自己记的()
+    {
+        const string work = FakeCloud.Home + "work/";
+        cloud.Boxes[FakeCloud.Home + "third/"] = new("运动");
+        cloud.Phone("work", "m.ics", Ics("M", "开周会", Soon));
+        await Connect(choose: false);
+        Assert.Equal(work, sync.Named("工作日历")?.Path);
+        Assert.Null(sync.Named("学习"));
+        agenda.Set([new("a", new Event("a", "交周报", Soon) { Into = work })]);
+        // 还没选记到哪，点了名也先不传。
+        await sync.RunAsync();
+        Assert.Equal(0, cloud.Count("PUT"));
+        await sync.ChooseAsync(Chosen);
+        Add("b", "取快递");
+        await sync.RunAsync();
+        Assert.Equal(["a.ics", "m.ics"], cloud.Files("work").Keys.Order());
+        Assert.Equal("b.ics", Assert.Single(cloud.Files("home")).Key);
+        // 手机上改了、这边改了，都对得上，还在那个日历里。
+        cloud.Phone("work", "a.ics", Ics("a", "交月报", Soon.AddDays(1)));
+        await sync.RunAsync();
+        Assert.Equal(("交月报", Soon.AddDays(1), work, false), (agenda.Find("a")!.Title, agenda.Find("a")!.Start, agenda.Find("a")!.Into, agenda.Find("a")!.IsReadOnly));
+        Change("a", e => e with { Title = "交年报" });
+        await sync.RunAsync();
+        Assert.Contains("SUMMARY:交年报", cloud.Files("work")["a.ics"].Text);
+        Assert.Contains(agenda.Open(DateTime.Now), e => e.Title == "开周会" && e.IsReadOnly);
+        // 换了平常记的日历，点过名的不搬。
+        await sync.ChooseAsync(FakeCloud.Home + "third/");
+        Assert.Equal(["a.ics", "m.ics"], cloud.Files("work").Keys.Order());
+        Assert.Single(cloud.Files("third"));
+        agenda.Set([new("a", null)]);
+        await sync.RunAsync();
+        Assert.Equal("m.ics", Assert.Single(cloud.Files("work")).Key);
+        Assert.Contains("SUMMARY:开周会", cloud.Files("work")["m.ics"].Text);
+        Assert.DoesNotContain(cloud.Log, l => l.Method is "PUT" or "DELETE" && l.Url.AbsolutePath.EndsWith("m.ics"));
+        Assert.Null(sync.Trouble);
+    }
+
+    [Fact] public async Task 点名的日历里手机上删了这边也没了()
+    {
+        await Connect();
+        agenda.Set([new("a", new Event("a", "交周报", Soon) { Into = FakeCloud.Home + "work/" })]);
+        await sync.RunAsync();
+        cloud.PhoneDelete("work", "a.ics");
+        await sync.RunAsync();
+        Assert.Null(agenda.Find("a"));
+        Assert.Empty(agenda.Open(DateTime.Now));
+    }
+
     [Fact] public async Task 断开时文件被占着也不会崩()
     {
         await Connect();

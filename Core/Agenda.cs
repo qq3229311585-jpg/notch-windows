@@ -50,6 +50,11 @@ public sealed record Event(string Id, string Title, DateTime Start)
     /// 手机日历里的，只能看和提醒。Calendar 是哪个日历。
     public bool IsReadOnly { get; init; }
     public string? Calendar { get; init; }
+    /// 用户点名要记到的日历。没点名就是 null，记到设置里选的那个。
+    public string? Into { get; init; }
+    /// 显示时用哪个日历的颜色。
+    [JsonIgnore]
+    public string? Place => Calendar ?? Into;
     /// 是在手机上建的。换记事的日历时不抄过去。
     public bool IsFromPhone { get; init; }
     /// 在 iCloud 上的地址和版本。
@@ -171,13 +176,13 @@ public sealed record Event(string Id, string Title, DateTime Start)
     /// 记好了那一页用的短写法，一行放得下。
     public string Brief(DateTime now)
     {
-        var day = Repeat == Repeat.None ? Span(d => DayName(d, now) ?? $"{d.Month}月{d.Day}日") : Often.Replace(" ", "");
+        var day = Repeat == Repeat.None ? Span(d => DayName(d, now) ?? $"{d.Month}月{d.Day}日") : Often.Replace(" ", "").Replace("、", "");
         // 又有哪天为止、又有提前量的，一行写不下，几点结束就不写了。
         var clock = Until is not null && Ahead is not null && !IsAllDay ? $"{Start:HH:mm}" : Clock;
         var text = Approx ? $"{day}约 {clock}" : $"{day} {clock}";
         if (Repeat != Repeat.None && Until is { } last) text += $"，到{last.Month}月{last.Day}日";
-        // 三次以上一行写不下，只说几次。
-        return Ahead is not { } ahead ? text : Said.Count > 2 ? $"{text}，提醒 {Rings.Count} 次" : $"{text}，{ahead}";
+        // 三次以上，或者还写着到哪天为止的，一行写不下，只说几次。
+        return Ahead is not { } ahead ? text : Said.Count > 2 || (Repeat != Repeat.None && Until is not null) ? $"{text}，提醒 {Rings.Count} 次" : $"{text}，{ahead}";
     }
 
     /// 钟点那一截：「15:00」「15:00–16:30」「全天」。
@@ -370,7 +375,7 @@ public sealed class Agenda
             if (before != last && before > 60 && now - due > TimeSpan.FromMinutes(Math.Min(before / 2, Long))) continue;
             yield return new(before == last ? e.Id + mark : $"{e.Id}@{before}{mark}", e.Title, due, note.Length > 0 ? note : null)
             {
-                Start = start, Kind = e.Kind, Calendar = e.Calendar, Of = e.Id, IsAllDay = e.IsAllDay, HasMore = before != last,
+                Start = start, Kind = e.Kind, Calendar = e.Place, Of = e.Id, IsAllDay = e.IsAllDay, HasMore = before != last,
             };
         }
     }

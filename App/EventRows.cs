@@ -30,7 +30,7 @@ public sealed class EventRows(Func<DateTime> clock, Func<Event, DateTime, Action
     {
         var (item, isPast, isFirst) = entry;
         var e = item.Event;
-        var color = Look.Of(e.Calendar);
+        var color = Look.Of(e.Place);
         var name = new StrikeText(e.Title, isBold: false);
         var tick = e.Kind == Kind.Event ? null : new Tick(color, item.IsShelved);
         Control mark = tick is null ? Look.Bar(color, 22) : tick;

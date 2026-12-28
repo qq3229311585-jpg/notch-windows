@@ -355,7 +355,7 @@ public class AgendaTests : IDisposable
         Assert.Equal("明天 15:00–16:30，提醒 4 次", (E("a", at, Kind.Event) with { Minutes = 90, Alerts = "1440,60,10" }).Brief(Now));
         Assert.Equal("明天 15:00，提前 30 分钟、到点", (E("a", at) with { Alerts = "30,0" }).Brief(Now));
         Assert.Equal("明天到周五 全天", (E("a", at.Date, Kind.Event) with { IsAllDay = true, Minutes = 3 * 1440 }).Brief(Now));
-        Assert.Equal("每周二、四 19:00，到1月7日", (E("a", new(2026, 12, 29, 19, 0, 0)) with { Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Until = new(2027, 1, 7) }).Brief(Now));
+        Assert.Equal("每周二四 19:00，到1月7日", (E("a", new(2026, 12, 29, 19, 0, 0)) with { Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Until = new(2027, 1, 7) }).Brief(Now));
         Assert.Equal("每 2 周的周三 15:00", (E("a", at) with { Repeat = Repeat.Weekly, Every = 2 }).When(Now));
         Assert.Equal("每年 12 月 30 日 全天", (E("a", at.Date) with { Repeat = Repeat.Monthly, Every = 12, IsAllDay = true }).When(Now));
     }

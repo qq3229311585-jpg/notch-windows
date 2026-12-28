@@ -103,7 +103,8 @@ public static class Pages
     public static Control Listening(out Voice voice, Motion motion = Motion.Dot) => voice = new Voice(motion);
 
     /// 记好了什么，几秒内能撤销。一次说了几件就一件两行，各撤各的。还缺的那句问在最下面。
-    public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action<Event> undo)
+    public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action<Event> undo,
+        Func<Event, string?>? box = null)
     {
         var stack = new StackPanel { Spacing = 18 };
         Capsule? capsule = null;
@@ -113,7 +114,8 @@ public static class Pages
         foreach (var e in all)
         {
             var isDone = finished.Contains(e);
-            var detail = isDone ? "做完了" : string.IsNullOrWhiteSpace(e.Location) ? e.Brief(now) : $"{e.Brief(now)} · {e.Location.Trim()}";
+            // 点了名的要写出记到了哪个日历，听错了一眼看得出来。
+            var detail = isDone ? "做完了" : string.Join(" · ", new[] { e.Brief(now), box?.Invoke(e), e.Location?.Trim() }.Where(s => !string.IsNullOrWhiteSpace(s)));
             var words = new StackPanel
             {
                 Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
@@ -138,8 +140,8 @@ public static class Pages
     /// 跟到点弹窗一个意思：小方块带圆圈的是提醒，能勾掉；竖杠是日程，到点就过去。
     /// 几件排在一起时（isAlone 是 false）都占一样宽，字才对得齐。
     public static Control Sign(Event e, bool isDone = false, bool isAlone = true) => e.Kind == Kind.Event && !isDone
-        ? new Panel { Width = isAlone ? 3 : SignWidth, Children = { Look.Bar(Look.Of(e.Calendar), 36) } }
-        : new CheckTile(Look.Of(e.Calendar), isDone) { IsHitTestVisible = false };
+        ? new Panel { Width = isAlone ? 3 : SignWidth, Children = { Look.Bar(Look.Of(e.Place), 36) } }
+        : new CheckTile(Look.Of(e.Place), isDone) { IsHitTestVisible = false };
 }
 
 /// 改和删先问一声。回车或点白的那个就是同意；点叉、按 Esc、往上滑，或者等久了，都是不动。

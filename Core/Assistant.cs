@@ -17,6 +17,8 @@ public sealed class Plan
     public List<Change> Changes { get; } = [];
     /// 说的跟已经记下的一样，不用动。
     public List<Event> Known { get; } = [];
+    /// 点名要记到哪个日历：哪件事、说的什么名字。对不对得上由外面看。
+    public Dictionary<string, string> Named { get; } = [];
     public string? Question { get; internal set; }
     public bool IsEmpty => Added.Count + Finished.Count + Changes.Count + Known.Count == 0 && Question is null;
 
@@ -145,6 +147,7 @@ public sealed class Assistant(Cloud cloud)
                             }, one), one);
                             if (Settle(fresh) is not { } ok) { results.Add(Ask($"{title}，{start:HH:mm} 已经过了，改到几点？")); continue; }
                             plan.Added.Add(ok);
+                            if (Text(one, "calendar") is { } box) plan.Named[ok.Id] = box;
                             var name = $"e{names.Count + 1}";
                             names[name] = ok;
                             results.Add($"「{title}」已记下，编号 {name}。");

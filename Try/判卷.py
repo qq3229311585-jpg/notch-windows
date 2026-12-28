@@ -15,7 +15,7 @@ def fits(want, got, key):
     if key == 'end' and got.get('all_day', want and len(want) == 10): return (v or '')[:10] == want[:10]
     return v == want
 # 没说的不许自己加。
-EXTRA = {'end': None, 'all_day': False, 'every': 1, 'days': [], 'until': None, 'times': None, 'remind_before': [], 'repeat': 'none'}
+EXTRA = {'end': None, 'all_day': False, 'every': 1, 'days': [], 'until': None, 'times': None, 'remind_before': [], 'repeat': 'none', 'calendar': None}
 def same(want, got):
     # 每周那天跟开始那天是同一天，写不写都一样。
     if len(got.get('days') or []) == 1 and got.get('start'):

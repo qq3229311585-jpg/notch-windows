@@ -25,6 +25,18 @@ public sealed class CalendarSync(
     public SyncTrouble? Trouble { get; private set; }
     public DavCalendar? Chosen => Calendars.FirstOrDefault(c => c.Path == settings().Calendar && c.CanWrite);
 
+    /// 用户嘴里说的是哪个日历。对不上、好几个都像、不能写的，都是 null。
+    public DavCalendar? Named(string name)
+    {
+        static string Plain(string s) => s.Trim().Replace("日历", "").Replace(" ", "").ToLowerInvariant();
+        var said = Plain(name);
+        if (said.Length == 0) return null;
+        var able = Calendars.Where(c => c.CanWrite).ToList();
+        var same = able.Where(c => Plain(c.Name) == said).ToList();
+        if (same.Count == 0) same = able.Where(c => Plain(c.Name) is { Length: > 0 } n && (n.Contains(said) || said.Contains(n))).ToList();
+        return same.Count == 1 ? same[0] : null;
+    }
+
     /// 本机改了、每 3 分钟、清单打开时叫一下。同时只跑一轮，跑着时又叫就再补一轮。
     public Task RunAsync()
     {
@@ -99,13 +111,15 @@ public sealed class CalendarSync(
         {
             if (e.IsReadOnly) { if (e.Calendar == path) agenda.Keep(e.Id, null); continue; }
             if (e.Href is not null && IsUnder(e.Href, path)) continue;
+            // 点名记到别处的不跟着搬。那个日历没了，才当成没点过名。
+            if (e.Into is { } into && into != path && Calendars.Any(c => c.CanWrite && c.Path == into)) continue;
             agenda.Keep(e.Id, null);
             // 手机上建的留在原来的日历里，不替用户搬。
             if (e.IsDeleted || e is { IsFromPhone: true, IsDirty: false, Href: not null }) continue;
             if (!e.IsFromPhone && open.Contains(e.Id) && e is { Href: { } href, Etag: { } etag }) left.Add((href, etag));
             // 别的日历里已经有这个编号的，iCloud 不让再用，换一个。
             var id = e.Href is null ? e.Id : Guid.NewGuid().ToString("N");
-            agenda.Keep(id, e with { Id = id, Href = null, Etag = null, IsDirty = open.Contains(e.Id), IsFromPhone = false });
+            agenda.Keep(id, e with { Id = id, Href = null, Etag = null, IsDirty = open.Contains(e.Id), IsFromPhone = false, Into = null });
         }
         agenda.Commit();
         save(settings() with { Calendar = path });
@@ -180,11 +194,21 @@ public sealed class CalendarSync(
         var isStuck = false;
         if (chosen is not null)
         {
-            isStuck |= !await Alone(PullAsync(dav, chosen, true, token));
+            isStuck |= !await Alone(PullAsync(dav, chosen, Role.Chosen, token));
             isStuck |= !await PushAsync(dav, chosen, token);
         }
-        var others = Calendars.Where(c => c != chosen && settings().SkippedCalendars?.Contains(c.Path) != true).ToList();
-        foreach (var calendar in others) isStuck |= !await Alone(PullAsync(dav, calendar, false, token));
+        // 用户点名记过事的日历。那里面只碰我们自己记的，别的照旧只读。没选过记到哪就先不传。
+        var named = chosen is null ? [] : Calendars.Where(c => c != chosen && c.CanWrite
+            && agenda.All.Any(e => !e.IsReadOnly && e.Into == c.Path)).ToList();
+        foreach (var calendar in named)
+        {
+            dav.Writable = calendar.Url;
+            isStuck |= !await Alone(PullAsync(dav, calendar, Role.Named, token));
+            isStuck |= !await PushAsync(dav, calendar, token);
+        }
+        dav.Writable = null;
+        var others = Calendars.Where(c => c != chosen && !named.Contains(c) && settings().SkippedCalendars?.Contains(c.Path) != true).ToList();
+        foreach (var calendar in others) isStuck |= !await Alone(PullAsync(dav, calendar, Role.Other, token));
         // 那边已经删掉的日历。
         foreach (var path in agenda.All.Where(e => e.IsReadOnly).Select(e => e.Calendar!).Distinct().ToList())
             if (Calendars.All(c => c.Path != path)) Replace(path, []);
@@ -201,7 +225,10 @@ public sealed class CalendarSync(
         }
     }
 
-    private async Task PullAsync(Dav dav, DavCalendar calendar, bool isChosen, CancellationToken token)
+    /// 设置里选的、用户点名记过事的、只是看看的。
+    private enum Role { Chosen, Named, Other }
+
+    private async Task PullAsync(Dav dav, DavCalendar calendar, Role role, CancellationToken token)
     {
         var today = DateTime.Today;
         if (calendar.Tag.Length > 0 && seen.GetValueOrDefault(calendar.Path) == (calendar.Tag, today)) return;
@@ -215,7 +242,7 @@ public sealed class CalendarSync(
             present.Add(Plain(url.AbsolutePath));
             Take(url.AbsolutePath, etag, text);
         }
-        if (isChosen)
+        if (role != Role.Other)
         {
             // 查不到不一定是删了，也可能挪到了这段时间外面，一件一件问清楚。
             var missing = agenda.All.Where(e => e is { IsReadOnly: false, IsDirty: false, Href: not null }
@@ -229,7 +256,8 @@ public sealed class CalendarSync(
                 else if (agenda.Raw(e.Id) == e) agenda.Keep(e.Id, null);
             }
         }
-        Replace(calendar.Path, instances);
+        // 点名记过、但设置里关掉提醒的，里面别的事照样不看。
+        Replace(calendar.Path, settings().SkippedCalendars?.Contains(calendar.Path) == true ? [] : instances);
         seen[calendar.Path] = (calendar.Tag, today);
 
         void Take(string path, string etag, string text)
@@ -239,7 +267,9 @@ public sealed class CalendarSync(
             try { item = Ics.Read(text, from, to); }
             catch (Exception) { return; }
             if (item is null) return;
-            if (!isChosen)
+            var isMine = role == Role.Chosen || (role == Role.Named && agenda.All.Any(e => !e.IsReadOnly && e.Into == calendar.Path
+                && (e.Id == item.Uid || (e.Href is not null && Plain(e.Href) == Plain(path)))));
+            if (!isMine)
             {
                 // 我们自己写的（换日历以前留下的），本机已经有了，不提醒两遍。
                 if (item.Times.Any(e => e.IsFromPhone)) See(path, item);
@@ -261,7 +291,7 @@ public sealed class CalendarSync(
                 See(path, item);
                 return;
             }
-            var next = remote with { Id = local?.Id ?? item.Uid, Href = path, Etag = etag };
+            var next = remote with { Id = local?.Id ?? item.Uid, Href = path, Etag = etag, Into = local?.Into };
             if (local is not null)
             {
                 // 那边没带我们的记号，不代表这些没了。
@@ -300,7 +330,8 @@ public sealed class CalendarSync(
     private async Task<bool> PushAsync(Dav dav, DavCalendar calendar, CancellationToken token)
     {
         var isAllDone = true;
-        foreach (var id in agenda.All.Where(e => e is { IsDirty: true, IsReadOnly: false }).Select(e => e.Id).ToList())
+        foreach (var id in agenda.All.Where(e => e is { IsDirty: true, IsReadOnly: false }
+            && (e.Into == calendar.Path || (e.Into is null && calendar.Path == settings().Calendar))).Select(e => e.Id).ToList())
         {
             token.ThrowIfCancellationRequested();
             if (agenda.Raw(id) is not { IsDirty: true } e) continue;
