@@ -28,11 +28,10 @@ public sealed class Flip(int count)
     private Touch was;
 
     public int Index { get; private set; }
-    /// 离下一页还差多少，-1 到 1。到头了拉着费劲。翻过、碰过头以后是 0。
-    public double Pull => moved / Distance * (HasNext(Math.Sign(moved)) ? 1 : 0.4);
+    /// 离下一页还差多少，-1 到 1。到头了还能拉，越拉越费劲，能超过 1。翻过、松手以后是 0。
+    public double Pull => HasNext(Math.Sign(moved)) ? moved / Distance
+        : Math.Sign(moved) * 3.75 * (1 - 1 / (Math.Abs(moved) / Distance * 0.3 + 1));
     public event Action<int>? Stepped;
-    /// 到头了还往外滑，碰了一下。1 是最后一页那头，-1 是第一页那头。
-    public event Action<int>? Bumped;
 
     /// delta 正是往后一页的方向。at 是手指动的那一刻，不是软件收到的那一刻。
     public void Feed(double delta, TimeSpan at, Touch touch = Touch.Unknown)
@@ -62,12 +61,27 @@ public sealed class Flip(int count)
         if (isSpent && (isTold || !IsAgain(isHeld))) return;
 
         moved += delta;
-        if (Math.Abs(moved) < Distance) return;
         var way = Math.Sign(moved);
-        // 到头了碰一下就弹回来，这次剩下的惯性都不要，不然会一直卡在那等它走完。
+        if (!HasNext(way))
+        {
+            // 到头了跟着手指走，松手才放。系统不说什么时候松手的，明显慢下来就当松了。
+            var speed = Math.Abs(recent.Sum(r => r.Delta));
+            peak = Math.Max(peak, speed);
+            if (touch == Touch.Coasting || (!isTold && speed < peak * 0.5)) Release();
+            return;
+        }
+        if (Math.Abs(moved) < Distance) return;
         Spend(at);
-        if (HasNext(way)) Jump(Index + way);
-        else { moved = 0; Bumped?.Invoke(way); }
+        Jump(Index + way);
+    }
+
+    /// 手指离开了。到头还拉着的就放掉，后面的惯性不要，不然会一直卡在那等它走完。
+    public bool Release()
+    {
+        if (moved == 0 || HasNext(Math.Sign(moved))) return false;
+        Spend(last ?? default);
+        moved = 0;
+        return true;
     }
 
     private bool HasNext(int way) => Index + way >= 0 && Index + way < count;
@@ -104,7 +118,7 @@ public sealed class Flip(int count)
 
     private void Begin()
     {
-        (moved, isSpent) = (0, false);
+        (moved, isSpent, peak) = (0, false, 0);
         recent.Clear();
     }
 

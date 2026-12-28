@@ -30,6 +30,7 @@ public sealed class TodayPage : StackPanel, ITurnable
     private readonly Flip flip = new(Days);
     /// body 自己在管高度的动画，左右偏放在它外面。
     private readonly Panel mover = new();
+    private bool isPulled;
     /// 手停了以后，把拉偏的一点弹回去。
     private readonly DispatcherTimer loosen = new() { Interval = TimeSpan.FromMilliseconds(130) };
     private readonly TextBlock title = Look.One("", 20, true);
@@ -79,12 +80,10 @@ public sealed class TodayPage : StackPanel, ITurnable
         body.Margin = new Thickness(-Bleed, 10, -Bleed, 0);
         mover.Children.Add(body);
         mover.RenderTransform = Shift(0);
-        mover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(140), Easing = new CubicEaseOut() }];
-        loosen.Tick += (_, _) => { loosen.Stop(); mover.RenderTransform = Shift(0); };
+        loosen.Tick += (_, _) => SpringBack();
         Children.Add(mover);
         Children.Add(music);
         var viewed = 0;
-        flip.Bumped += way => _ = BumpAsync(way);
         flip.Stepped += day =>
         {
             var direction = Math.Sign(day - viewed);
@@ -100,27 +99,30 @@ public sealed class TodayPage : StackPanel, ITurnable
     public bool Turn(double delta, TimeSpan at, Touch touch)
     {
         flip.Feed(delta, at, touch);
-        // 跟着手指偏一点，没滑够就弹回来，翻过去了也归位。
-        mover.RenderTransform = Shift(-Pulled * flip.Pull);
         loosen.Stop();
-        loosen.Start();
+        if (flip.Pull == 0) { SpringBack(); return true; }
+        // 手指拉着就一直跟着，不自己回去。
+        mover.Transitions = null;
+        mover.RenderTransform = Shift(-Pulled * flip.Pull);
+        isPulled = true;
+        if (touch is not (Touch.Began or Touch.Moving)) loosen.Start();
         return true;
     }
 
-    /// 到头了：往外让一点马上回来，一口气走完。
-    private Task BumpAsync(int way)
+    /// 手指离开了：到头的马上弹回去；还没到头的等一下，惯性可能会把它带过去。
+    public void Release()
     {
-        static KeyFrame At(double cue, double x) => new()
-        {
-            Cue = new Cue(cue), Setters = { new Avalonia.Styling.Setter(TranslateTransform.XProperty, x) },
-            // 出去得快，回来得慢，中间不停。
-            KeySpline = new KeySpline(0.2, 0.6, 0.35, 1),
-        };
-        return new Animation
-        {
-            Duration = TimeSpan.FromMilliseconds(320), FillMode = FillMode.Forward,
-            Children = { At(0, 0), At(0.28, -10 * way), At(1, 0) },
-        }.RunAsync(body);
+        if (flip.Release()) SpringBack();
+        else if (isPulled) loosen.Start();
+    }
+
+    private void SpringBack()
+    {
+        loosen.Stop();
+        if (!isPulled) return;
+        isPulled = false;
+        mover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(300), Easing = new CubicEaseOut() }];
+        mover.RenderTransform = Shift(0);
     }
 
     /// 直接翻到第几天。

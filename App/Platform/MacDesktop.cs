@@ -74,6 +74,33 @@ public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
     public ISpeaker Speaker { get; } = new MacSpeaker();
     public bool? StartsWithSystem { get => null; set { } }
 
+    public event Action? TouchEnded;
+
+    [StructLayout(LayoutKind.Sequential)] private struct Block { public nint Class; public int Flags, Reserved; public nint Invoke; public nint* About; }
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial nint Watch(nint o, nint selector, ulong mask, Block* handler);
+
+    /// 手指离开那一下没有位移，Avalonia 不往外传，只能自己听。听的那段代码要包成系统认的 block，一直用着，不释放。
+    private static void WatchTouch()
+    {
+        var about = (nint*)NativeMemory.Alloc(2, (nuint)sizeof(nint));
+        (about[0], about[1]) = (0, sizeof(Block));
+        var block = (Block*)NativeMemory.Alloc((nuint)sizeof(Block));
+        *block = new()
+        {
+            Class = NativeLibrary.GetExport(NativeLibrary.Load("/usr/lib/libSystem.B.dylib"), "_NSConcreteGlobalBlock"),
+            Flags = 1 << 28, Invoke = (nint)(delegate* unmanaged<nint, nint, nint>)&OnScroll, About = about,
+        };
+        _ = Watch(objc_getClass("NSEvent"), sel_registerName("addLocalMonitorForEventsMatchingMask:handler:"), 1 << 22, block);
+    }
+
+    [UnmanagedCallersOnly]
+    private static nint OnScroll(nint block, nint e)
+    {
+        // 8 是抬起，16 是被打断。
+        if ((Get(e, sel_registerName("phase")) & 24) != 0) Dispatcher.UIThread.Post(() => shared?.TouchEnded?.Invoke(), DispatcherPriority.Input);
+        return e;
+    }
+
     public Core.Touch Touch
     {
         get
@@ -110,6 +137,7 @@ public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
     public void Start()
     {
         shared = this;
+        WatchTouch();
         const uint keyboard = 0x6B657962; // 'keyb'
         var types = stackalloc EventType[] { new() { Class = keyboard, Kind = 5 }, new() { Class = keyboard, Kind = 6 } };
         if (InstallEventHandler(GetApplicationEventTarget(), &OnKey, 2, types, 0, out _) != 0

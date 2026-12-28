@@ -177,6 +177,7 @@ static class Film
         public ISpeaker Speaker { get; } = new Mute();
         public bool HasWindow { set { } }
         public Touch Touch => Touch.Unknown;
+        public event Action? TouchEnded { add { } remove { } }
         public bool? StartsWithSystem { get => null; set { } }
         public event Action? TalkStarted { add { } remove { } }
         public event Action? TalkEnded { add { } remove { } }
