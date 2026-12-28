@@ -21,21 +21,22 @@ internal static class Ics
     {
         var calendar = Calendar.Load(text)!;
         var all = calendar.Events.ToList();
-        // 全天的事没有钟点，半夜弹出来不对，不管它。
-        if (all.FirstOrDefault(e => e.RecurrenceIdentifier is null) is not { DtStart.HasTime: true, Uid: { } uid } main) return null;
+        if (all.FirstOrDefault(e => e.RecurrenceIdentifier is null) is not { DtStart: { } begins, Uid: { } uid } main) return null;
+        // 手机上节日、生日那些全天的事不管，只认我们自己记的。
+        if (!begins.HasTime && !main.Properties.ContainsKey(Kind_)) return null;
         var first = From(main, uid);
         var repeat = all.Count == 1 && !main.ExceptionDates.GetAllDates().Any() && !main.RecurrenceDates.GetAllPeriods().Any()
-            ? Sort(main.RecurrenceRule, first.Start) : null;
+            ? Sort(main.RecurrenceRule, first) : null;
         var times = calendar.GetOccurrences<CalendarEvent>(new CalDateTime(from.ToUniversalTime()))
             .TakeWhileBefore(new CalDateTime(to.ToUniversalTime()))
             .Select(o => (Event: (CalendarEvent)o.Source, At: Local(o.Period.StartTime)))
             .Where(o => o.Event.DtStart!.HasTime && o.Event.Status != "CANCELLED")
             .Select(o => From(o.Event, uid) with { Start = o.At }).ToList();
-        var length = main.DtEnd is { } end ? end.AsUtc - main.DtStart!.AsUtc
-            : main.Duration?.ToTimeSpanUnspecified() ?? Length(first.Kind);
-        return new(uid, main.Properties.ContainsKey(Kind_),
-            repeat is { } r && main.Status != "CANCELLED" ? first with { Repeat = r } : null, length, times);
+        return new(uid, main.Properties.ContainsKey(Kind_), main.Status != "CANCELLED" ? repeat : null, Length(main) ?? first.Lasts, times);
     }
+
+    private static TimeSpan? Length(CalendarEvent e) =>
+        e.DtEnd is { } end ? end.HasTime ? end.AsUtc - e.DtStart!.AsUtc : end.Value - e.DtStart!.Value : e.Duration?.ToTimeSpanUnspecified();
 
     private static Event From(CalendarEvent e, string uid)
     {
@@ -43,13 +44,18 @@ internal static class Ics
         static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
         var start = Local(e.DtStart!);
         var kind = X(Kind_) == "TODO" ? Kind.Todo : Kind.Event;
-        var before = e.Alarms.Select(a => a.Trigger?.Duration is { } d ? (int)-d.ToTimeSpanUnspecified().TotalMinutes : 0)
-            .DefaultIfEmpty(0).Max();
-        // 有地点的日程本来就提前这么久，不算用户另外说的。
-        if (kind == Kind.Event && before == Agenda.Travel && Text(e.Location) is not null) before = 0;
+        var isAllDay = !e.DtStart!.HasTime;
+        // 从开始往前数的才认；写死钟点的、从结束数的，留在原文里不动。一整天的从早上九点数。
+        var before = e.Alarms.Where(a => a.Trigger is { Duration: not null, Related: not "END" })
+            .Select(a => (int)-a.Trigger!.Duration!.Value.ToTimeSpanUnspecified().TotalMinutes + (isAllDay ? (int)Event.Morning.TotalMinutes : 0)).ToList();
+        // 日程到点总会提醒；有地点的本来就提前这么久。这两个不算用户另外说的。
+        if (kind == Kind.Event) before.RemoveAll(m => m == 0);
+        if (kind == Kind.Event && before is [Agenda.Travel] && Text(e.Location) is not null) before = [];
+        var minutes = (int)(Length(e)?.TotalMinutes ?? 0);
         return new Event(uid, Text(e.Summary) ?? "日程", start)
         {
-            Kind = kind, Location = Text(e.Location), Note = Text(e.Description), RemindBefore = Math.Max(before, 0),
+            Kind = kind, Location = Text(e.Location), Note = Text(e.Description), Alerts = Event.Lead(before),
+            IsAllDay = isAllDay, Minutes = minutes > 0 && minutes != Event.Usual(kind, isAllDay) ? minutes : 0,
             IsFromPhone = X(Kind_) is null || X(Phone) == "1", IsDone = X(Done) == "1", IsShelved = X(Shelved) == "1", Approx = X(Approx) == "1",
             DoneUntil = DateTime.TryParseExact(X(DoneUntil), Stamp, CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null,
         };
@@ -59,26 +65,42 @@ internal static class Ics
     private static DateTime Local(CalDateTime time) => DateTime.SpecifyKind(
         time.TzId is null ? time.Value : TimeZoneInfo.ConvertTimeFromUtc(time.AsUtc, TimeZoneInfo.Local), DateTimeKind.Unspecified);
 
-    private static Repeat? Sort(RecurrenceRule? rule, DateTime start)
+    /// 填上怎么重复。我们表达不了的是 null。
+    private static Event? Sort(RecurrenceRule? rule, Event first)
     {
-        if (rule is null) return Repeat.None;
-        if (rule.Interval > 1 || rule.Count is not null || rule.Until is not null || rule.ByMonth.Count > 0
+        if (rule is null) return first;
+        var start = first.Start;
+        var isYearly = rule.Frequency == FrequencyType.Yearly;
+        if (rule.Count is not null || (rule.ByMonth.Count > 0 && !(isYearly && rule.ByMonth.SequenceEqual([start.Month])))
             || rule.BySetPosition.Count > 0 || rule.ByYearDay.Count > 0 || rule.ByWeekNo.Count > 0
-            || rule.ByHour.Count > 0 || rule.ByMinute.Count > 0) return null;
+            || rule.ByHour.Count > 0 || rule.ByMinute.Count > 0 || rule.ByDay.Any(d => d.Offset is not (null or 0))) return null;
+        var every = Math.Max(rule.Interval, 1);
         var days = rule.ByDay.Select(d => d.DayOfWeek).Order().ToList();
         var isWorkdays = days.SequenceEqual(new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday });
         var dates = rule.ByMonthDay;
-        return rule.Frequency switch
+        var isSameDate = days.Count == 0 && (dates.Count == 0 || dates.SequenceEqual(new[] { start.Day }));
+        // 隔周又分几天的，一周从哪天算起不一样，结果就不一样。
+        var isPlainWeek = days.Contains(start.DayOfWeek) && (every == 1 || rule.FirstDayOfWeek == DayOfWeek.Monday);
+        var made = rule.Frequency switch
         {
-            FrequencyType.Daily or FrequencyType.Weekly when isWorkdays && dates.Count == 0 => Repeat.Weekdays,
-            FrequencyType.Daily when days.Count == 0 && dates.Count == 0 => Repeat.Daily,
-            FrequencyType.Weekly when dates.Count == 0 && (days.Count == 0 || days.SequenceEqual(new[] { start.DayOfWeek })) => Repeat.Weekly,
-            FrequencyType.Monthly when days.Count == 0 && (dates.Count == 0 || dates.SequenceEqual(new[] { start.Day })) => Repeat.Monthly,
+            FrequencyType.Daily or FrequencyType.Weekly when isWorkdays && dates.Count == 0 && every == 1 => first with { Repeat = Repeat.Weekdays },
+            FrequencyType.Daily when days.Count == 0 && dates.Count == 0 => first with { Repeat = Repeat.Daily },
+            FrequencyType.Weekly when dates.Count == 0 && (days.Count == 0 || days.SequenceEqual(new[] { start.DayOfWeek })) => first with { Repeat = Repeat.Weekly },
+            FrequencyType.Weekly when dates.Count == 0 && isPlainWeek => first with { Repeat = Repeat.Weekly, Days = days.Aggregate(Days.None, (all, d) => all | Event.Of(d)) },
+            FrequencyType.Monthly when isSameDate => first with { Repeat = Repeat.Monthly },
+            FrequencyType.Yearly when isSameDate => first with { Repeat = Repeat.Monthly },
             _ => null,
         };
+        if (made is null) return null;
+        DateTime? until = null;
+        if (rule.Until is { } last)
+        {
+            var at = Local(last);
+            until = !last.HasTime || at.TimeOfDay >= start.TimeOfDay ? at.Date : at.Date.AddDays(-1);
+        }
+        every *= isYearly ? 12 : 1;
+        return made with { Every = every > 1 ? every : 0, Until = until };
     }
-
-    private static TimeSpan Length(Kind kind) => TimeSpan.FromMinutes(kind == Kind.Event ? 60 : 15);
 
     private static string Zone =>
         TimeZoneInfo.TryConvertWindowsIdToIanaId(TimeZoneInfo.Local.Id, out var iana) ? iana : TimeZoneInfo.Local.Id;
@@ -88,12 +110,16 @@ internal static class Ics
     {
         var was = old is null ? null : Read(old, e.Start.AddDays(-1), e.Start.AddDays(1));
         var before = was?.Simple;
-        var fresh = Fresh(e, before is null ? Length(e.Kind) : was!.Length);
+        // 长短没说、没改的，照原来那么长。
+        var isResized = before is not null && (before.IsAllDay != e.IsAllDay || (e.Minutes != 0 && e.Minutes != before.Minutes));
+        var fresh = Fresh(e, before is null || isResized ? e.Lasts : was!.Length);
         if (old is null) return fresh;
 
-        var isMoved = before is null || before.Start != e.Start || before.Repeat != e.Repeat;
-        var isAlarmed = isMoved || before!.Kind != e.Kind || before.RemindBefore != e.RemindBefore
-            || before.IsDone != e.IsDone || before.IsShelved != e.IsShelved || (before.Location is null) != (e.Location is null);
+        var isMoved = before is null || isResized || before.Start != e.Start
+            || (before.Repeat, before.Every, before.Days, before.Until) != (e.Repeat, e.Every, e.Days, e.Until);
+        // 闹钟是从开始往前数的，改时间它自己会跟着走。提醒几次没变，就一个字都不动，手机上设的才不会丢。
+        var isAlarmed = before is null || Bells(before) != Bells(e);
+        var isQuiet = e.IsDone || e.IsShelved;
         var names = new HashSet<string> { "DTSTAMP", Kind_, Done, Shelved, Approx, Phone, DoneUntil };
         if (isMoved) names.UnionWith(["DTSTART", "DTEND", "DURATION", "RRULE"]);
         if (before?.Title != e.Title) names.Add("SUMMARY");
@@ -107,7 +133,10 @@ internal static class Ics
         var lines = Lines(old);
         var master = Master(lines).ToList();
         int first = master[0].Index, end = master[^1].Index + 1;
-        var kept = master.Where(i => i.Depth == 0 ? !names.Contains(Name(lines[i.Index])) : !isAlarmed).Select(i => lines[i.Index]);
+        // 写死钟点的、从结束数的闹钟我们不认识，换别的闹钟时也留着；做完了就都不要。
+        var strange = Blocks(lines, master).Where(b => b.Any(i => lines[i].StartsWith("TRIGGER", StringComparison.OrdinalIgnoreCase)
+            && (lines[i].Contains("DATE-TIME", StringComparison.OrdinalIgnoreCase) || lines[i].Contains("RELATED=END", StringComparison.OrdinalIgnoreCase)))).SelectMany(b => b).ToHashSet();
+        var kept = master.Where(i => i.Depth == 0 ? !names.Contains(Name(lines[i.Index])) : !isAlarmed || (!isQuiet && strange.Contains(i.Index))).Select(i => lines[i.Index]);
         lines =
         [
             .. lines.Take(first),
@@ -122,6 +151,23 @@ internal static class Ics
             lines.InsertRange(lines.IndexOf("BEGIN:VEVENT"), zone.Take(zone.IndexOf("END:VTIMEZONE") + 1));
         }
         return string.Join("\r\n", lines) + "\r\n";
+    }
+
+    /// 一共响哪几次。
+    private static string Bells(Event e) => e.IsDone || e.IsShelved ? "" : $"{e.IsAllDay} {string.Join(',', e.Rings)}";
+
+    /// 每个闹钟占哪几行。
+    private static IEnumerable<List<int>> Blocks(List<string> lines, List<(int Index, int Depth)> master)
+    {
+        var block = new List<int>();
+        foreach (var (index, depth) in master)
+        {
+            if (depth == 0) continue;
+            block.Add(index);
+            if (depth > 1 || !lines[index].StartsWith("END:", StringComparison.Ordinal)) continue;
+            yield return block;
+            block = [];
+        }
     }
 
     /// 折开写的几行算一行，原样留着。
@@ -149,20 +195,14 @@ internal static class Ics
 
     private static string Fresh(Event e, TimeSpan length)
     {
-        CalDateTime At(DateTime time) => new(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), Zone);
+        CalDateTime At(DateTime time) => e.IsAllDay ? new(DateOnly.FromDateTime(time)) : new(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), Zone);
         var item = new CalendarEvent
         {
             Uid = e.Id, Summary = e.Title, Location = e.Location, Description = e.Note,
             DtStart = At(e.Start), DtEnd = At(e.Start + length),
         };
         if (e.Repeat != Repeat.None)
-            item.RecurrenceRule = new RecurrenceRule(e.Repeat switch
-            {
-                Repeat.Daily => "FREQ=DAILY",
-                Repeat.Weekdays => "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
-                Repeat.Weekly => "FREQ=WEEKLY",
-                _ => "FREQ=MONTHLY",
-            });
+            item.RecurrenceRule = new RecurrenceRule(Rule(e));
         item.Properties.Set(Kind_, e.Kind == Kind.Todo ? "TODO" : "EVENT");
         if (e.IsFromPhone) item.Properties.Set(Phone, "1");
         if (e.IsDone) item.Properties.Set(Done, "1");
@@ -171,15 +211,34 @@ internal static class Ics
         if (e.DoneUntil is { } until) item.Properties.Set(DoneUntil, until.ToString(Stamp, CultureInfo.InvariantCulture));
         if (!e.IsDone && !e.IsShelved)
         {
-            // 跟 Agenda.Reminders 一个规矩。
-            var early = e.RemindBefore > 0 ? e.RemindBefore : e.Location is null ? 0 : Agenda.Travel;
-            int[] minutes = e.Kind == Kind.Todo ? [e.RemindBefore] : early > 0 ? [0, early] : [0];
-            foreach (var m in minutes)
-                item.Alarms.Add(new Alarm { Action = "DISPLAY", Description = e.Title, Trigger = new Trigger(Duration.FromMinutes(-m)) });
+            var morning = e.IsAllDay ? (int)Event.Morning.TotalMinutes : 0;
+            foreach (var m in e.Rings)
+                item.Alarms.Add(new Alarm { Action = "DISPLAY", Description = e.Title, Trigger = new Trigger(Duration.FromMinutes(morning - m)) });
         }
         var calendar = new Calendar();
         calendar.AddTimeZone(Zone);
         calendar.Events.Add(item);
         return new CalendarSerializer().SerializeToString(calendar)!;
+    }
+
+    private static string Rule(Event e)
+    {
+        string[] names = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+        var isYearly = e.Repeat == Repeat.Monthly && e.Every > 0 && e.Every % 12 == 0;
+        var text = e.Repeat switch
+        {
+            Repeat.Daily => "FREQ=DAILY",
+            Repeat.Weekdays => "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+            Repeat.Weekly => "FREQ=WEEKLY",
+            _ => isYearly ? "FREQ=YEARLY" : "FREQ=MONTHLY",
+        };
+        var every = isYearly ? e.Every / 12 : e.Every;
+        if (every > 1) text += $";INTERVAL={every}";
+        if (e.Repeat == Repeat.Weekly && e.Days != Days.None)
+            text += $";BYDAY={string.Join(',', Enumerable.Range(1, 7).Select(i => i % 7).Where(i => e.Days.HasFlag((Days)(1 << i))).Select(i => names[i]))}";
+        // 那天最后一刻，换成标准时间写。
+        if (e.Until is { } last)
+            text += e.IsAllDay ? $";UNTIL={last:yyyyMMdd}" : $";UNTIL={DateTime.SpecifyKind(last.Date.AddDays(1).AddSeconds(-1), DateTimeKind.Local).ToUniversalTime():yyyyMMdd'T'HHmmss'Z'}";
+        return text;
     }
 }

@@ -5,6 +5,11 @@ public sealed record Reminder(string Id, string Title, DateTimeOffset Due, strin
     /// 事情本身几点。说了「提前二十分钟提醒」时，它比 Due 晚。
     public DateTimeOffset Start { get; init; } = Due;
     public Kind Kind { get; init; }
+    /// 是哪件事的。一件事可能有好几次提醒，各有各的 Id。
+    public string Of { get; init; } = Id;
+    /// 后面还有离得更近的提醒，这一次只是先打个招呼。
+    public bool HasMore { get; init; }
+    public bool IsAllDay { get; init; }
     /// 手机上哪个日历的，显示时用它的颜色。
     public string? Calendar { get; init; }
 }
@@ -61,7 +66,7 @@ public sealed class ReminderQueue(Settings settings)
         // 人不在就等回来；全屏听设置的。都只是晚点弹，不会漏掉。
         if (around.IsAway || (around.IsFullscreen && Settings.Fullscreen == FullscreenMode.Wait)) return null;
         var entry = entries.Values
-            .Where(e => !e.IsDone && e.Shows < (e.Reminder.Kind == Kind.Event ? 1 : MaxShows) && e.Next <= now)
+            .Where(e => !e.IsDone && e.Shows < (e.Reminder.Kind == Kind.Event || e.Reminder.HasMore ? 1 : MaxShows) && e.Next <= now)
             .MinBy(e => (e.Next, e.Reminder.Id));
         if (entry is null) return null;
         entry.Shows++;

@@ -357,13 +357,13 @@ public class ICloudTests : IDisposable
         foreach (var line in was.Split("\r\n").Where(l => l.Length > 0 && !l.StartsWith("SUMMARY") && !l.StartsWith("DTSTAMP")))
             Assert.Contains(line + "\r\n", now);
         Assert.Contains("SUMMARY:复查牙齿", now);
-        // 改时间：长短照旧，闹钟换成新的。
+        // 改时间：长短照旧，手机上设的闹钟也照旧，它是从开始往前数的，自己会跟着走。
         Change("P", e => e with { Start = Soon.AddHours(1) });
         await sync.RunAsync();
         now = Only();
         Assert.Contains(map, now);
         Assert.Contains("TRIGGER:-PT30M", now);
-        Assert.DoesNotContain("ACTION:AUDIO", now);
+        Assert.Contains("ACTION:AUDIO", now);
         Assert.Equal(Soon.AddHours(1), agenda.Find("P")!.Start);
         // 换一台没见过它的电脑读回来，提前几分钟还认得。
         File.Delete(EventsFile);
@@ -461,6 +461,83 @@ public class ICloudTests : IDisposable
         Assert.Null(settings.Account);
         Assert.Null(settings.Calendar);
         Assert.Equal("取快递", Assert.Single(agenda.Open(DateTime.Now)).Title);
+    }
+
+    [Fact] public async Task 手机上设的几次提醒都认得改时间不会丢()
+    {
+        const string bells = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-P1D\r\nEND:VALARM\r\nBEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n"
+            + "BEGIN:VALARM\r\nACTION:NONE\r\nTRIGGER;VALUE=DATE-TIME:19760401T005545Z\r\nEND:VALARM\r\n";
+        await Connect();
+        cloud.Phone("home", "p.ics", Ics("P", "看牙医", Soon, bells));
+        await sync.RunAsync();
+        Assert.Equal(("1440,15", 120), (agenda.Find("P")!.Alerts, agenda.Find("P")!.Minutes));
+        Change("P", e => e with { Start = Soon.AddDays(1) });
+        await sync.RunAsync();
+        Assert.Equal(Soon.AddDays(1), agenda.Find("P")!.Start);
+        foreach (var part in new[] { "TRIGGER:-P1D", "TRIGGER:-PT15M", "19760401T005545Z" }) Assert.Contains(part, Only());
+        // 真改了提醒才换，不认识的那个还在。
+        Change("P", e => e with { Alerts = "60,10" });
+        await sync.RunAsync();
+        Assert.DoesNotContain("TRIGGER:-P1D", Only());
+        Assert.Contains("19760401T005545Z", Only());
+        Assert.Equal("60,10", (await Elsewhere("P")).Alerts);
+    }
+
+    [Theory]
+    [InlineData("RRULE:FREQ=DAILY;INTERVAL=2")]
+    [InlineData("RRULE:FREQ=WEEKLY;BYDAY=")]
+    [InlineData("RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=")]
+    [InlineData("RRULE:FREQ=MONTHLY;INTERVAL=3")]
+    [InlineData("RRULE:FREQ=YEARLY")]
+    public async Task 细一点的重复传上去读回来都一样(string rule)
+    {
+        await Connect();
+        var days = Event.Of(Soon.DayOfWeek) | Event.Of(Soon.AddDays(2).DayOfWeek);
+        var e = new Event("a", "上课", Soon) { Kind = Kind.Event, Minutes = 90, Alerts = "1440,10", Until = Soon.Date.AddDays(100) };
+        e = rule switch
+        {
+            _ when rule.Contains("DAILY") => e with { Repeat = Repeat.Daily, Every = 2 },
+            _ when rule.Contains("WEEKLY;B") => e with { Repeat = Repeat.Weekly, Days = days },
+            _ when rule.Contains("WEEKLY") => e with { Repeat = Repeat.Weekly, Days = days, Every = 2 },
+            _ when rule.Contains("MONTHLY") => e with { Repeat = Repeat.Monthly, Every = 3 },
+            _ => e with { Repeat = Repeat.Monthly, Every = 12, Until = Soon.Date.AddYears(3) },
+        };
+        agenda.Set([new("a", e)]);
+        await sync.RunAsync();
+        // 几项的先后不一定，只看都在不在。
+        foreach (var part in rule[6..].Split(';')) Assert.Contains(part, Only());
+        Assert.True(rule.Contains("INTERVAL") == Only().Contains("INTERVAL"), Only());
+        var read = await Elsewhere("a");
+        Assert.False(read.IsReadOnly);
+        Assert.Equal((e.Repeat, e.Every, e.Days, e.Until, e.Minutes, e.Alerts, e.Start), (read.Repeat, read.Every, read.Days, read.Until, read.Minutes, read.Alerts, read.Start));
+    }
+
+    [Fact] public async Task 我们记的全天传上去读回来一样手机上的节日还是不管()
+    {
+        await Connect();
+        agenda.Set([new("a", new Event("a", "出差", Soon.Date) { Kind = Kind.Event, IsAllDay = true, Minutes = 3 * 1440, Alerts = "1440" })]);
+        cloud.Phone("home", "n.ics", $"BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:N\r\nDTSTART;VALUE=DATE:{Soon:yyyyMMdd}\r\nDTEND;VALUE=DATE:{Soon.AddDays(1):yyyyMMdd}\r\nSUMMARY:元旦\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+        await sync.RunAsync();
+        var ics = cloud.Files("home")["a.ics"].Text;
+        Assert.Contains($"DTSTART;VALUE=DATE:{Soon:yyyyMMdd}", ics);
+        Assert.Contains($"DTEND;VALUE=DATE:{Soon.AddDays(3):yyyyMMdd}", ics);
+        // 前一天早上九点，和当天早上九点。
+        Assert.True(ics.Contains("TRIGGER:-PT15H") || ics.Contains("TRIGGER:-PT900M"), ics);
+        Assert.True(ics.Contains("TRIGGER:PT9H") || ics.Contains("TRIGGER:PT540M"), ics);
+        var read = await Elsewhere("a");
+        Assert.Equal((true, 3 * 1440, "1440", Soon.Date), (read.IsAllDay, read.Minutes, read.Alerts, read.Start));
+        Assert.Equal("出差", Assert.Single(agenda.Open(DateTime.Now)).Title);
+    }
+
+    /// 换一台没见过它的电脑读回来。
+    async Task<Event> Elsewhere(string id)
+    {
+        File.Delete(EventsFile);
+        agenda = new Agenda(EventsFile);
+        sync = Open();
+        await sync.RunAsync();
+        Assert.Null(sync.Trouble);
+        return agenda.Find(id)!;
     }
 
     [Fact] public async Task 断开时文件被占着也不会崩()

@@ -261,7 +261,6 @@ public sealed class CalendarSync(
                 See(path, item);
                 return;
             }
-            if (local is not null && local.Etag == etag) return;
             var next = remote with { Id = local?.Id ?? item.Uid, Href = path, Etag = etag };
             if (local is not null)
             {
@@ -273,7 +272,7 @@ public sealed class CalendarSync(
                         IsShelved = local.IsShelved, DoneUntil = local.DoneUntil,
                     };
                 // 做完和放着的不带闹钟，提前几分钟只有本机记得。
-                if ((next.IsDone || next.IsShelved) && next.RemindBefore == 0) next = next with { RemindBefore = local.RemindBefore };
+                if ((next.IsDone || next.IsShelved) && next.Alerts is null) next = next with { Alerts = local.Alerts };
                 // 手机上改了时间，就是又要管了。
                 if (next.Start != local.Start && (next.IsDone || next.IsShelved))
                     next = next with { IsDone = false, IsShelved = false, DoneUntil = null, IsDirty = true };

@@ -250,6 +250,90 @@ public class AgendaTests : IDisposable
         Assert.Equal("每周一 09:00，提前 20 分钟提醒", (E("a", new(2027, 1, 4, 9, 0, 0)) with { Repeat = Repeat.Weekly, RemindBefore = 20 }).When(Now));
     }
 
+    [Fact] public void 一件事提醒好几次()
+    {
+        string[] Due(Event e, DateTime now) => [.. With(e).Reminders(now).OrderBy(r => r.Due).Select(r => $"{r.Due:dd HH:mm} {r.Of} {r.HasMore}")];
+        var at = new DateTime(2026, 12, 31, 15, 0, 0);
+        var todo = E("a", at) with { Alerts = "1440,60,10" };
+        Assert.Equal(["30 15:00 a True", "31 14:00 a True", "31 14:50 a False"], Due(todo, Now));
+        // 提前一天那次弹过了，到了提前一小时就换成这一次。
+        Assert.Equal(["31 14:00 a True", "31 14:50 a False"], Due(todo, at.AddMinutes(-50)));
+        // 电脑关着全错过了，只补最近的一次。
+        Assert.Equal(["31 14:50 a False"], Due(todo, at.AddMinutes(30)));
+        // 隔了大半天才开机，提前一天的就算了。
+        Assert.Equal(["31 14:00 a True", "31 14:50 a False"], Due(todo, at.AddHours(-10)));
+        // 日程到点总会再提醒。
+        Assert.Equal(["31 14:00 a True", "31 15:00 a False"], Due(E("a", at, Kind.Event) with { Alerts = "60" }, Now));
+        // 一整天的早上九点。
+        Assert.Equal(["30 09:00 a True", "31 09:00 a False"], Due(E("a", at.Date, Kind.Event) with { IsAllDay = true, Alerts = "1440" }, Now));
+    }
+
+    [Fact] public void 每天的事提前一天提醒今天的没做也不跳过()
+    {
+        var a = With(E("a", Now.AddHours(-2)) with { Repeat = Repeat.Daily, Alerts = "1440,0" });
+        Assert.Equal(Now.AddHours(-2), a.Find("a")!.Current(Now));
+        var list = a.Reminders(Now).ToList();
+        Assert.Equal(2, list.Select(r => r.Id).Distinct().Count());
+        Assert.Contains(list, r => r.Start.DateTime == Now.AddHours(-2) && !r.HasMore);
+        Assert.Contains(list, r => r.Start.DateTime == Now.AddHours(22) && r.HasMore);
+    }
+
+    [Fact] public void 提前弹的只弹一遍收走不耽误后面的()
+    {
+        var q = new ReminderQueue(new());
+        var agenda = With(E("a", Now.AddMinutes(60)) with { Alerts = "60,10" });
+        q.Update(agenda.Reminders(Now));
+        Assert.True(q.Tick(new(Now), default)!.HasMore);
+        q.Ignore(new(Now));
+        Assert.Null(q.Tick(new(Now.AddMinutes(20)), default));
+        q.Update(agenda.Reminders(Now.AddMinutes(50)));
+        Assert.False(q.Tick(new(Now.AddMinutes(50)), default)!.HasMore);
+    }
+
+    [Fact] public void 重复到头就没了不会卡住()
+    {
+        var e = E("上课", new(2026, 12, 29, 19, 0, 0), Kind.Event) with { Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Until = new(2027, 1, 7) };
+        Assert.Equal(new(2027, 1, 7), e.Last(4));
+        Assert.Equal(new(2026, 12, 31, 19, 0, 0), e.On(new(2026, 12, 31)));
+        Assert.Null(e.On(new(2027, 1, 1)));
+        Assert.Null(e.On(new(2027, 1, 12)));
+        var a = With(e, E("吃药", new(2026, 12, 28, 8, 0, 0)) with { Repeat = Repeat.Daily, Until = new(2026, 12, 29), DoneUntil = new(2026, 12, 29, 8, 0, 0) });
+        Assert.Equal("上课", Assert.Single(a.Open(Now)).Title);
+        Assert.Empty(a.Open(new(2027, 2, 1)));
+        Assert.Empty(a.Reminders(new(2027, 2, 1)));
+        Assert.Empty(a.Day(new(2027, 2, 1), new(2027, 2, 1)));
+        var fortnight = e with { Every = 2, Until = null };
+        Assert.Equal([true, false, true], new[] { 31, 38, 45 }.Select(d => fortnight.On(new DateTime(2026, 12, 1).AddDays(d - 1)) is not null));
+    }
+
+    [Fact] public void 三小时的会开到一半还在()
+    {
+        var e = E("开会", Now.AddHours(-2), Kind.Event) with { Minutes = 180 };
+        Assert.Single(With(e).Open(Now));
+        Assert.Empty(With(e).Open(Now.AddMinutes(61)));
+    }
+
+    [Fact] public void 新的几样也写得让人看懂()
+    {
+        var at = new DateTime(2026, 12, 30, 15, 0, 0);
+        Assert.Equal("明天 15:00–16:30，提前 1 天、1 小时、10 分钟提醒", (E("a", at, Kind.Event) with { Minutes = 90, Alerts = "1440,60,10" }).When(Now));
+        Assert.Equal("明天 15:00–16:30，提醒 4 次", (E("a", at, Kind.Event) with { Minutes = 90, Alerts = "1440,60,10" }).Brief(Now));
+        Assert.Equal("明天 15:00，提前 30 分钟、到点", (E("a", at) with { Alerts = "30,0" }).Brief(Now));
+        Assert.Equal("明天到周五 全天", (E("a", at.Date, Kind.Event) with { IsAllDay = true, Minutes = 3 * 1440 }).Brief(Now));
+        Assert.Equal("每周二、四 19:00，到1月7日", (E("a", new(2026, 12, 29, 19, 0, 0)) with { Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Until = new(2027, 1, 7) }).Brief(Now));
+        Assert.Equal("每 2 周的周三 15:00", (E("a", at) with { Repeat = Repeat.Weekly, Every = 2 }).When(Now));
+        Assert.Equal("每年 12 月 30 日 全天", (E("a", at.Date) with { Repeat = Repeat.Monthly, Every = 12, IsAllDay = true }).When(Now));
+    }
+
+    [Fact] public void 存一遍读回来一样旧文件里的提前量还认得()
+    {
+        var e = E("a", Now.AddHours(3)) with { Alerts = "60,10", Every = 2, Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Friday, Until = new(2027, 3, 1), Minutes = 30 };
+        With(e);
+        Assert.Equal(e with { IsDirty = true }, new Agenda(Path_).Find("a"));
+        File.WriteAllText(Path_, """[{"Id":"a","Title":"开会","Start":"2026-12-29T17:00:00","RemindBefore":20}]""");
+        Assert.Equal([20], new Agenda(Path_).Find("a")!.Rings);
+    }
+
     [Fact] public void 日程没人理也不再弹第二次()
     {
         var q = new ReminderQueue(new());
