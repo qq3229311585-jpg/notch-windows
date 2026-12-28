@@ -769,5 +769,374 @@
     "kind": "event"
    }
   ]
+ },
+ {
+  "no": 50,
+  "kind": "更细的设置",
+  "say": "明天下午三点开会，提前一天和一小时提醒我",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-30 15:00",
+      "remind_before": [
+       1440,
+       60
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 51,
+  "kind": "更细的设置",
+  "say": "后天上午十点去面试，提前两小时、半小时、十分钟各提醒我一次",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "面试",
+      "start": "2026-12-31 10:00",
+      "remind_before": [
+       120,
+       30,
+       10
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 52,
+  "kind": "更细的设置",
+  "say": "周五下午五点提醒我交报告，提前一个小时叫我一次，到点再叫一次",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "报告",
+      "start": "2027-01-01 17:00",
+      "remind_before": [
+       60,
+       0
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 53,
+  "kind": "更细的设置",
+  "say": "明天两点到四点看画展",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "展",
+      "start": "2026-12-30 14:00",
+      "end": "2026-12-30 16:00"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 54,
+  "kind": "更细的设置",
+  "say": "明天晚上七点上瑜伽课，一个半小时",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "瑜伽",
+      "start": "2026-12-30 19:00",
+      "end": "2026-12-30 20:30"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 55,
+  "kind": "更细的设置",
+  "say": "下周二全天培训",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "培训",
+      "start": "2027-01-05",
+      "all_day": true,
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 56,
+  "kind": "更细的设置",
+  "say": "一月五号到七号去上海出差",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "出差",
+      "start": "2027-01-05",
+      "end": "2027-01-07",
+      "all_day": true,
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 57,
+  "kind": "更细的设置",
+  "say": "每周二和周四晚上七点上英语课",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "英语",
+      "start": "2026-12-29 19:00",
+      "repeat": "weekly",
+      "days": [
+       "tue",
+       "thu"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 58,
+  "kind": "更细的设置",
+  "say": "从下周一开始，每两周的周一上午十点开例会",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "例会",
+      "start": "2027-01-04 10:00",
+      "repeat": "weekly",
+      "every": 2
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 59,
+  "kind": "更细的设置",
+  "say": "每年一月八号早上九点提醒我给妈妈过生日",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "生日",
+      "start": "2027-01-08 09:00",
+      "repeat": "yearly",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 60,
+  "kind": "更细的设置",
+  "say": "从明天开始每天早上八点吃药，一共吃七天",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "药",
+      "start": "2026-12-30 08:00",
+      "repeat": "daily",
+      "times": 7
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 61,
+  "kind": "更细的设置",
+  "say": "每天晚上九点提醒我背单词，到一月底为止",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "单词",
+      "start": "2026-12-29 21:00",
+      "repeat": "daily",
+      "until": "2027-01-31",
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 62,
+  "kind": "更细的设置",
+  "say": "每隔三天提醒我浇花，早上九点，从明天开始",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "花",
+      "start": "2026-12-30 09:00",
+      "repeat": "daily",
+      "every": 3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 63,
+  "kind": "更细的设置",
+  "say": "每三个月的一号上午十点提醒我交物业费，从一月一号开始",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "物业费",
+      "start": "2027-01-01 10:00",
+      "repeat": "monthly",
+      "every": 3
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 64,
+  "kind": "更细的设置",
+  "say": "看牙医提前一天和两小时提醒我",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e2",
+    "remind_before": [
+     1440,
+     120
+    ]
+   }
+  ]
+ },
+ {
+  "no": 65,
+  "kind": "更细的设置",
+  "say": "看牙医改成十点到十一点半",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e2",
+    "end": "2026-12-30 11:30"
+   }
+  ]
+ },
+ {
+  "no": 66,
+  "kind": "更细的设置",
+  "say": "英语课再加一个提前一天的提醒",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e5",
+    "remind_before": [
+     1440,
+     60,
+     10
+    ]
+   }
+  ],
+  "more": true
+ },
+ {
+  "no": 67,
+  "kind": "更细的设置",
+  "say": "英语课不用提前提醒了",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e5",
+    "remind_before": []
+   }
+  ],
+  "more": true
+ },
+ {
+  "no": 68,
+  "kind": "更细的设置",
+  "say": "英语课改成每周一三五",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e5",
+    "days": [
+     "mon",
+     "wed",
+     "fri"
+    ]
+   }
+  ],
+  "more": true
+ },
+ {
+  "no": 69,
+  "kind": "更细的设置",
+  "say": "英语课上到一月底就不上了",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e5",
+    "until": "2027-01-31"
+   }
+  ],
+  "more": true
+ },
+ {
+  "no": 70,
+  "kind": "更细的设置",
+  "say": "下周三提醒我交表",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 71,
+  "kind": "更细的设置",
+  "say": "后天交房租",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
  }
 ]

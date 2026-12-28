@@ -163,10 +163,13 @@ public sealed class TodayPage : Panel, ITurnable, IWide
     /// 事情或者时间变了。看着的那天、鼠标停的那行、没放完的动画都不动。
     public void Update() => Refresh(0);
 
+    /// 一整天的事，今天一整天都不算过去。
+    private static bool IsPast(EventItem item, DateTime now) => item.At + (item.Event.IsAllDay ? TimeSpan.FromDays(1) : default) <= now;
+
     private List<EventItem> Items(DateTime day, DateTime now)
     {
         var isToday = day == now.Date;
-        var items = agenda.Day(day, now).Select(x => new EventItem(x.Event, x.At, x.At.Date == day ? $"{x.At:HH:mm}" : "之前的", false)).ToList();
+        var items = agenda.Day(day, now).Select(x => new EventItem(x.Event, x.At, x.At.Date == day ? x.Event.IsAllDay ? "全天" : $"{x.At:HH:mm}" : "之前的", false)).ToList();
         if (isToday) items.AddRange(agenda.Shelved.Select(e => new EventItem(e, e.Start, "放着", true)));
         foreach (var (key, item) in lines.Completing)
             if ((item.IsShelved || item.Time == "之前的" ? isToday : item.At.Date == day) && !items.Any(i => (i.Event.Id, i.At) == key))
@@ -192,9 +195,9 @@ public sealed class TodayPage : Panel, ITurnable, IWide
 
         var items = Items(day, now);
         // 事多时省掉过去了的日程，它们没什么要做的了。还要做的全列出来。
-        var gone = items.Where(i => !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
+        var gone = items.Where(i => !i.IsShelved && i.Event.Kind == Kind.Event && IsPast(i, now)).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
         var entries = items.Where(i => !gone.Contains(i))
-            .Select((i, at) => new EventEntry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, at == 0)).ToList();
+            .Select((i, at) => new EventEntry(i, !i.IsShelved && i.Event.Kind == Kind.Event && IsPast(i, now), at == 0)).ToList();
 
         object[] signature = [day, .. entries];
         if (direction == 0 && signature.SequenceEqual(shownRows)) return;

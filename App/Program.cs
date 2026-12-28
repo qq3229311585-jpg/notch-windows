@@ -368,7 +368,8 @@ public sealed class NotchApp : Application
             Ring(Chime.Done);
             queue.Complete();
             demos.RemoveAll(d => d.Id == reminder.Id);
-            if (agenda.Find(reminder.Id) is { } e) Save([new(e.Id, e.Finish(DateTime.Now))]);
+            // 提前一天就做完了的，算的是那一次。
+            if (agenda.Find(reminder.Of) is { } e) Save([new(e.Id, e.Finish(reminder.HasMore ? reminder.Start.DateTime : DateTime.Now))]);
             LeaveAfter(1.6);
         };
         due.Dismissed += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Retract(); };
@@ -396,7 +397,8 @@ public sealed class NotchApp : Application
         {
             queue.Drop();
             demos.RemoveAll(d => d.Id == current.Id);
-            if (agenda.Find(current.Id) is { Kind: Kind.Todo } e) Save([new(e.Id, e.Shelve(DateTime.Now))]);
+            // 后面还有离得更近的提醒，就只收这一次。
+            if (!current.HasMore && agenda.Find(current.Of) is { Kind: Kind.Todo } e) Save([new(e.Id, e.Shelve(DateTime.Now))]);
         }
         leaving?.Stop();
         leaving = null;

@@ -16,6 +16,9 @@ Event[] open =
     new("d", "开会", new(2026, 12, 31, 9, 30, 0)) { Location = "线上" },
 ];
 
+// 有几道题要一件设得细的事。
+Event[] more = [.. open, new("e", "上英语课", new(2026, 12, 29, 19, 0, 0)) { Kind = Kind.Event, Minutes = 90, Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Alerts = "60,10" }];
+
 if (args[1] == "说")
 {
     Plan? plan = null;
@@ -40,7 +43,7 @@ await Parallel.ForAsync(0, paper.Count, new ParallelOptions { MaxDegreeOfParalle
 {
     var item = paper[i]!;
     var clock = Stopwatch.StartNew();
-    var plan = await assistant.HearAsync((string)item["say"]!, now, open, null, stop);
+    var plan = await assistant.HearAsync((string)item["say"]!, now, item["more"] is null ? open : more, null, stop);
     sheet[i] = new JsonObject
     {
         ["no"] = item["no"]!.DeepClone(), ["seconds"] = clock.Elapsed.TotalSeconds,

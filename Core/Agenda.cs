@@ -153,19 +153,28 @@ public sealed record Event(string Id, string Title, DateTime Start)
         Kind == Kind.Event ? this : Repeat == Repeat.None ? this with { IsShelved = true } : this with { DoneUntil = Current(now) };
 
     /// 写给人看的时间，能一眼看出记得对不对。
-    public string When(DateTime now)
+    public string When(DateTime now) => Ahead is { } ahead ? $"{Moment(now)}，{ahead}提醒" : Moment(now);
+
+    /// 提醒几次，写给人看。
+    [JsonIgnore]
+    public string Told => Ahead is { } ahead ? $"{ahead}提醒" : "到点提醒";
+
+    /// 只有时间，不说提醒。
+    public string Moment(DateTime now)
     {
         var text = $"{(Repeat == Repeat.None ? Span(d => Day(d, now)) : Often)} {Clock}";
         if (Approx) text += " 左右";
         if (Repeat != Repeat.None && Until is { } last) text += $"，到 {last.Month} 月 {last.Day} 日为止";
-        return Ahead is { } ahead ? $"{text}，{ahead}提醒" : text;
+        return text;
     }
 
     /// 记好了那一页用的短写法，一行放得下。
     public string Brief(DateTime now)
     {
         var day = Repeat == Repeat.None ? Span(d => DayName(d, now) ?? $"{d.Month}月{d.Day}日") : Often.Replace(" ", "");
-        var text = Approx ? $"{day}约 {Clock}" : $"{day} {Clock}";
+        // 又有哪天为止、又有提前量的，一行写不下，几点结束就不写了。
+        var clock = Until is not null && Ahead is not null && !IsAllDay ? $"{Start:HH:mm}" : Clock;
+        var text = Approx ? $"{day}约 {clock}" : $"{day} {clock}";
         if (Repeat != Repeat.None && Until is { } last) text += $"，到{last.Month}月{last.Day}日";
         // 三次以上一行写不下，只说几次。
         return Ahead is not { } ahead ? text : Said.Count > 2 ? $"{text}，提醒 {Rings.Count} 次" : $"{text}，{ahead}";
@@ -205,7 +214,8 @@ public sealed record Event(string Id, string Title, DateTime Start)
     public static string Amount(int minutes) =>
         minutes >= Day_ && minutes % Day_ == 0 ? $"{minutes / Day_} 天" : minutes >= 60 && minutes % 60 == 0 ? $"{minutes / 60} 小时" : $"{minutes} 分钟";
 
-    private string Often
+    [JsonIgnore]
+    internal string Often
     {
         get
         {

@@ -172,10 +172,12 @@ public sealed class ConfirmPage : Panel, IShaped
             {
                 words.Children.Add(before.Title == after.Title ? Look.Text(after.Title, bold: true) : Turn(before.Title, after.Title, 15));
                 if (before.Kind != after.Kind) words.Children.Add(Turn(Called(before.Kind), Called(after.Kind), 14));
-                var (was, will) = (before.When(now), after.When(now));
+                var (was, will) = (before.Moment(now), after.Moment(now));
                 // 同一天只写新的钟点，一眼看出改了多少。
-                if (was != will) words.Children.Add(Turn(was, before.Start.Date == after.Start.Date && will.StartsWith(was.Split(' ')[0], StringComparison.Ordinal)
-                    ? will[(will.IndexOf($"{after.Start:HH:mm}", StringComparison.Ordinal))..] : will, 14));
+                var clock = will.IndexOf(after.Clock, StringComparison.Ordinal);
+                if (was != will) words.Children.Add(Turn(was, clock > 0 && before.Start.Date == after.Start.Date && was.StartsWith(will[..clock], StringComparison.Ordinal)
+                    ? will[clock..] : will, 14));
+                if (before.Alerts != after.Alerts) words.Children.Add(Turn(before.Told, after.Told, 14));
                 if (before.Location != after.Location) words.Children.Add(Turn(before.Location, after.Location, 14));
                 if (before.Note != after.Note) words.Children.Add(Turn(before.Note, after.Note, 14));
             }
@@ -197,7 +199,8 @@ public sealed class ConfirmPage : Panel, IShaped
     private WrapPanel Turn(string? was, string? will, double size)
     {
         var line = new WrapPanel();
-        if (!string.IsNullOrEmpty(was))
+        // 一行写不下就只写新的，折成好几行反而看不清。
+        if (!string.IsNullOrEmpty(was) && was.Length + (will?.Length ?? 0) <= 22)
         {
             var old = Look.Text(was, size, color: Look.Dim);
             line.Children.Add(Struck(old, TimeSpan.FromMilliseconds(200)));
@@ -289,7 +292,9 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         // 还没到的往上取整，早到的几秒不算少一分钟。
         var late = (int)Math.Floor((now - reminder.Start).TotalMinutes);
         // 右边写这会儿几点。推迟过、晚弹了的提醒都不提晚了多久，日程才说开始多久了。
-        time.Set(late < 0 || (late > 0 && isEvent) ? Span(Math.Abs(late)) + (late > 0 ? "前" : "后") : $"{now:HH:mm}");
+        var days = (reminder.Start.Date - now.Date).Days;
+        if (reminder.IsAllDay) time.Set(days <= 0 ? "今天" : days == 1 ? "明天" : $"{days} 天后");
+        else time.Set(late < 0 || (late > 0 && isEvent) ? Span(Math.Abs(late)) + (late > 0 ? "前" : "后") : $"{now:HH:mm}");
         time.VerticalAlignment = VerticalAlignment.Center;
         time.TextAlignment = Avalonia.Media.TextAlignment.Right;
         // 提醒的钟点会换成「20 分钟后」，位置先留够，标题才不跳。
@@ -355,7 +360,7 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         return true;
     }
 
-    private static string Span(int minutes) => minutes < 60 ? $"{minutes} 分钟" : $"{minutes / 60} 小时";
+    private static string Span(int minutes) => minutes < 60 ? $"{minutes} 分钟" : minutes < 24 * 60 ? $"{minutes / 60} 小时" : $"{minutes / (24 * 60)} 天";
 
     public void Complete()
     {

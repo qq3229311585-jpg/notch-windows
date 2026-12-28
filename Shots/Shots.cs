@@ -34,6 +34,14 @@ var agreed = new ConfirmPage([new(parcel, parcel with { Title = "取两个快递
 Card("3d3-同意后划掉", agreed, _ => agreed.Answer(true), 400);
 var dropped = new ConfirmPage([new(bank, null)], clock);
 Card("3e2-同意删掉", dropped, _ => dropped.Answer(true), 400);
+var lesson = new Event("n", "上英语课", clock.Date.AddDays(1).AddHours(19)) { Kind = Kind.Event, Minutes = 90, Location = "新东方", Alerts = "1440,60,10" };
+Card("3k-提醒好几次", Pages.Saved([lesson], [], null, clock, _ => { }));
+Card("3k2-每周两天", Pages.Saved([lesson with { Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Location = null, Alerts = "30", Until = clock.Date.AddDays(60) }], [], null, clock, _ => { }));
+Card("3k3-连着几天", Pages.Saved([new Event("o", "去上海出差", clock.Date.AddDays(2)) { Kind = Kind.Event, IsAllDay = true, Minutes = 3 * 1440 }], [], null, clock, _ => { }));
+Card("3k4-改提醒", new ConfirmPage([new(lesson, lesson with { Alerts = "120,30", Minutes = 120 })], clock));
+Card("3k5-改成全天", new ConfirmPage([new(lesson, lesson with { Start = lesson.Start.Date, IsAllDay = true, Minutes = 0, Alerts = null })], clock));
+Card("3k6-提前一天弹", new DuePage(new Reminder("q", "上英语课", now, "新东方") { Kind = Kind.Event, Start = now.AddDays(1), HasMore = true }, now));
+Card("3k7-全天的弹", new DuePage(new Reminder("q", "去上海出差", now) { Kind = Kind.Event, Start = now.Date.AddDays(1), IsAllDay = true }, now));
 Card("3h-改好了的勾", new DonePage(DoneKind.Changed));
 Card("3e-要删", new ConfirmPage([new(bank, null)], clock));
 // 各种小提示。

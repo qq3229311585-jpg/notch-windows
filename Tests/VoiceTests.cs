@@ -111,6 +111,41 @@ public class VoiceTests
         Assert.Equal(new DateTime(2026, 12, 30, 8, 0, 0), p.Added[0].Start);
     }
 
+    static Event Added(string more) => Assert.Single(Read(("add_events", $$"""{"events":[{"kind":"event","title":"上课","start":"2026-12-30 14:00",{{more}}}]}""")).Added);
+
+    [Fact] public void AI填的细设置都认得不像话的不理()
+    {
+        Assert.Equal("120,60", Added("\"remind_before\":[60,120,60,-5]").Alerts);
+        Assert.Equal("20", Added("\"remind_before\":20").Alerts);
+        // 明天两点的事，提前两天已经来不及了，不留着，不然一记下就弹。
+        Assert.Equal("30", Added("\"remind_before\":[2880,30]").Alerts);
+        Assert.Equal(120, Added("\"end\":\"2026-12-30 16:00\"").Minutes);
+        // 说「两点到一点」，是到第二天一点。
+        Assert.Equal(11 * 60, Added("\"end\":\"2026-12-30 01:00\"").Minutes);
+        var trip = Assert.Single(Read(("add_events", """{"events":[{"kind":"todo","title":"出差","start":"2027-01-05","end":"2027-01-07","all_day":true}]}""")).Added);
+        Assert.Equal((Kind.Event, true, 3 * 1440, new DateTime(2027, 1, 5)), (trip.Kind, trip.IsAllDay, trip.Minutes, trip.Start));
+        var lesson = Added("\"repeat\":\"weekly\",\"days\":[\"tue\",\"thu\"],\"every\":2,\"times\":3");
+        // 开始那天是周三，不在里面，挪到头一个对得上的周四。
+        Assert.Equal((new DateTime(2026, 12, 31, 14, 0, 0), Days.Tuesday | Days.Thursday, 2), (lesson.Start, lesson.Days, lesson.Every));
+        Assert.Equal((Repeat.Monthly, 12), (Added("\"repeat\":\"yearly\"").Repeat, Added("\"repeat\":\"yearly\"").Every));
+        Assert.Equal((Repeat.None, 0, null), (Added("\"repeat\":\"7\",\"every\":3,\"until\":\"2027-02-01\"").Repeat, Added("\"every\":3").Every, Added("\"until\":\"2027-02-01\"").Until));
+        // 没说全天、又没说几点，还是要问。
+        Assert.NotNull(Read(("add_events", """{"events":[{"kind":"todo","title":"交表","start":"2027-01-06"}]}""")).Question);
+    }
+
+    [Fact] public void 改细设置时没提到的照旧()
+    {
+        var lesson = new Event("a", "上课", new(2026, 12, 29, 19, 0, 0)) { Kind = Kind.Event, Minutes = 90, Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Alerts = "60,10" };
+        Event After(string args) => Assert.Single(Assistant.Read(Says(("update_event", $$"""{"id":"e1",{{args}}}""")), [], new() { ["e1"] = lesson }, Now).Changes).After!;
+        Assert.Equal(lesson with { Alerts = null }, After("\"remind_before\":[]"));
+        Assert.Equal(lesson with { Alerts = "1440,60,10" }, After("\"remind_before\":[1440,60,10]"));
+        Assert.Equal(lesson with { Until = new(2027, 1, 31) }, After("\"until\":\"2027-01-31\""));
+        Assert.Equal(lesson with { Days = Days.Monday | Days.Friday, Start = new(2027, 1, 1, 19, 0, 0) }, After("\"days\":[\"mon\",\"fri\"]"));
+        Assert.Equal(lesson with { Repeat = Repeat.None, Days = Days.None }, After("\"repeat\":\"none\""));
+        Assert.Equal((90, new DateTime(2026, 12, 29, 20, 0, 0)), (After("\"start\":\"2026-12-29 20:00\"").Minutes, After("\"start\":\"2026-12-29 20:00\"").Start));
+        Assert.Contains("（到 20:30 结束；每周二、四；提前 [60, 10] 分钟提醒）", Assistant.Describe("", Now, new Dictionary<string, Event> { ["e1"] = lesson }));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, "", Trouble.BadKey)]
     [InlineData(HttpStatusCode.TooManyRequests, "", Trouble.Busy)]
