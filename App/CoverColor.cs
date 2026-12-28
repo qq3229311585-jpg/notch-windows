@@ -7,6 +7,23 @@ using Notch.Core;
 
 namespace Notch;
 
+/// 封面是别的软件给的，坏图、不认识的格式都可能有。读不了就当没有封面。
+public static class CoverPicture
+{
+    public static Bitmap? Read(byte[]? cover)
+    {
+        if (cover is null) return null;
+        try { return new Bitmap(new MemoryStream(cover)); }
+        catch (Exception e) { return Failed(e); }
+    }
+
+    internal static Bitmap? Failed(Exception e)
+    {
+        Console.Error.WriteLine($"封面读不了：{e.GetType().Name}");
+        return null;
+    }
+}
+
 /// 封面色。小块和播放器问的是同一张，只算一次。
 public static class CoverColor
 {
@@ -19,7 +36,10 @@ public static class CoverColor
         if (cover is null) return None;
         // 重读一次封面会给一份新的数组，要比内容。
         if (last is not null && cover.AsSpan().SequenceEqual(last)) return brush;
-        (last, brush) = (cover, Brush(CoverTint.Pick(Pixels(cover))));
+        // 先记下来，坏图也只试一次。
+        (last, brush) = (cover, None);
+        try { brush = Brush(CoverTint.Pick(Pixels(cover))); }
+        catch (Exception e) { CoverPicture.Failed(e); }
         return brush;
     }
 

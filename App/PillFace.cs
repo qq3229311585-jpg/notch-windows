@@ -68,7 +68,7 @@ public sealed class PillFace : Panel
             {
                 (cover, kind) = (media.Cover, media.Kind);
                 picture?.Dispose();
-                picture = cover is null ? null : new Bitmap(new MemoryStream(cover));
+                picture = CoverPicture.Read(cover);
                 art.Background = picture is null ? Look.Glass : new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
                 art.Child = picture is null ? Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim) : null;
             }

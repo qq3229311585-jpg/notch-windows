@@ -93,7 +93,7 @@ public sealed class PlayerPage : Panel, IPullable, IHasCover, IWide
         {
             cover = media.Cover;
             picture?.Dispose();
-            picture = cover is null ? null : new Avalonia.Media.Imaging.Bitmap(new MemoryStream(cover));
+            picture = CoverPicture.Read(cover);
             art.Background = picture is null ? Look.Glass : new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
             art.Child = picture is null ? Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim) : null;
         }
