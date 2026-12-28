@@ -12,6 +12,8 @@ public sealed record Settings
     public FullscreenMode Fullscreen { get; init; } = FullscreenMode.Wait;
     /// 提示音。
     public bool Sounds { get; init; } = true;
+    /// 放着东西时露出药丸。
+    public bool ShowsPlaying { get; init; } = true;
     /// iCloud 账户。专用密码不在这里，在系统的钥匙串里。
     public string? Account { get; init; }
     /// 记到哪个日历。没选就什么都不往 iCloud 写。

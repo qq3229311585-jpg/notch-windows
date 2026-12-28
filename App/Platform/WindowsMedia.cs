@@ -15,6 +15,9 @@ public sealed class WindowsMedia : IMediaWatcher
     /// 每个软件上次读到的。同一首的封面不重读，给出去的也就是同一份。
     private readonly Dictionary<string, MediaSession> lastRead = [];
 
+    /// 刚换歌的软件，这几个的封面要重新读，不沿用。
+    private readonly HashSet<string> stale = [];
+
     public event Action<MediaSession?>? Changed;
 
     public async Task StartAsync()
@@ -36,6 +39,7 @@ public sealed class WindowsMedia : IMediaWatcher
             {
                 old.PlaybackInfoChanged -= OnSession;
                 old.MediaPropertiesChanged -= OnSession;
+                old.TimelinePropertiesChanged -= OnSession;
             }
             watched.Clear();
             var found = new List<MediaSession>();
@@ -43,6 +47,8 @@ public sealed class WindowsMedia : IMediaWatcher
             {
                 session.PlaybackInfoChanged += OnSession;
                 session.MediaPropertiesChanged += OnSession;
+                // 拖过进度只有这个会说。
+                session.TimelinePropertiesChanged += OnSession;
                 watched.Add(session);
                 if (await ReadAsync(session) is { } media) found.Add(media);
             }
@@ -72,9 +78,14 @@ public sealed class WindowsMedia : IMediaWatcher
             };
             string app = session.SourceAppUserModelId, title = about.Title ?? "", artist = about.Artist ?? "";
             var had = lastRead.GetValueOrDefault(app);
-            // 图常常比歌名晚到一步，还没有的下次变化再读。
-            var cover = (had?.Title, had?.Artist) == (title, artist) ? had?.Cover : null;
+            var isSame = (had?.Title, had?.Artist) == (title, artist);
+            var isStale = stale.Remove(app);
+            var cover = isSame && !isStale ? had?.Cover : null;
             cover ??= await ReadCoverAsync(about.Thumbnail);
+            // 图没变就还用原来那份，比较时才不会当成换了。
+            if (cover is not null && had?.Cover is { } old && old.AsSpan().SequenceEqual(cover)) cover = old;
+            // 图常常比歌名晚到一步，换歌时读到的可能还是上一首的，过一会儿再读两次。
+            if (!isSame) _ = RereadAsync(app);
             // 有的软件不填量的时间，拿到的是几百年前。
             var now = DateTimeOffset.Now;
             var at = line.LastUpdatedTime;
@@ -83,12 +94,27 @@ public sealed class WindowsMedia : IMediaWatcher
                 app, title, artist,
                 info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing,
                 line.Position, line.EndTime - line.StartTime, hint)
-            { Cover = cover, At = isTimed ? at : now };
+            {
+                Cover = cover, At = isTimed ? at : now, CanSeek = info.Controls.IsPlaybackPositionEnabled,
+                CanNext = info.Controls.IsNextEnabled, CanPrevious = info.Controls.IsPreviousEnabled,
+            };
             // 没有时间时，别的都没变就沿用上次的，不然每读一次进度都跳回去。
             if (!isTimed && had is not null && made with { At = had.At } == had) return had;
             return lastRead[app] = made;
         }
         catch (Exception) { return null; }
+    }
+
+    private async Task RereadAsync(string app)
+    {
+        foreach (var wait in new[] { 500, 1000 })
+        {
+            await Task.Delay(wait);
+            await gate.WaitAsync();
+            stale.Add(app);
+            gate.Release();
+            await RefreshAsync();
+        }
     }
 
     private static async Task<byte[]?> ReadCoverAsync(IRandomAccessStreamReference? picture)
@@ -112,11 +138,18 @@ public sealed class WindowsMedia : IMediaWatcher
         catch (Exception) { return null; }
     }
 
+    /// 现在显示的那个软件。
+    private GlobalSystemMediaTransportControlsSession? Shown =>
+        picker.Current is { } current ? manager?.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId == current.App) : null;
+
+    public async Task SeekAsync(TimeSpan position)
+    {
+        if (Shown is { } session) await session.TryChangePlaybackPositionAsync(position.Ticks);
+    }
+
     public async Task SendAsync(MediaCommand command)
     {
-        if (picker.Current is not { } current) return;
-        var session = manager?.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId == current.App);
-        if (session is null) return;
+        if (Shown is not { } session) return;
         await (command switch
         {
             MediaCommand.Next => session.TrySkipNextAsync(),
