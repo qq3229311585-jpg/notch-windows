@@ -124,6 +124,22 @@ static class Film
             (1.2, w => w.Retract()),
             (1.33, w => w.Open(Player())),
         ]);
+        // 放着歌，缩回小块缩到一半又回来：封面飞到一半折回。
+        Playing("外表-放歌时缩一半又回来", 2.6, Sample.Song(), (_, _) =>
+        [
+            (0.4, w => w.Open(Player())),
+            (1.3, w => w.Retract()),
+            (1.43, w => w.Open(Player())),
+        ]);
+        // 一件提醒正收着，下一件到了：字要换得过来。
+        {
+            DuePage Due(string title) => new(new(title, title, DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
+            Take("外表-提醒接提醒", default, 2.4, w => { }, [
+                (0.3, w => w.Open(Due("取快递"))),
+                (1.2, w => w.Retract()),
+                (1.33, w => w.Open(Due("去洗澡"))),
+            ]);
+        }
         // 放歌时播放器往下滑换清单，再收回小块。
         Playing("外表-换清单", 3.6, Sample.Song(), (window, _) =>
         {

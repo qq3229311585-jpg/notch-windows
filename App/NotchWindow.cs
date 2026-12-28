@@ -222,8 +222,8 @@ public sealed class NotchWindow : Window
         // 屏幕上已经有东西了，就从它现在的大小长过去。
         var isThere = IsVisible;
         var isArriving = !grows && (!isThere || isLeaving);
-        // 正收着又打开同一种页面：里面原样留着，跟黑块一起长回来，不淡掉重来。
-        var isReturning = isLeaving && old?.GetType() == page.GetType();
+        // 鼠标走开又回来，打开的还是那一页：里面原样留着，跟黑块一起长回来，不淡掉重来。
+        var isReturning = isLeaving && page is PlayerPage or TodayPage && old?.GetType() == page.GetType();
         // 换成别的内容：旧的先淡掉。圆点交给卡片那一下有它自己的动画。
         if (old != page && before is null && isThere && !isReturning) Ghost(page is DonePage ? Fade + TimeSpan.FromMilliseconds(20) : Fade);
         host.Child = page;

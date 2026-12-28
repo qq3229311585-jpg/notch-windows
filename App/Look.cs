@@ -659,7 +659,7 @@ public sealed class Blob : Moving
         }
     }
 
-    /// isTweak 是露歌名、长刻度这种小变化。
+    /// isTweak 是小块变宽、长刻度这种小变化。
     public void Resize(Size size, double radius, bool animated, bool isTweak = false, bool isHanded = false)
     {
         if (size == Target && radius == corner.Target && animated) return;
