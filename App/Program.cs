@@ -17,12 +17,12 @@ public static class Program
         // 取日志不用开软件，已经开着的也不打扰。
         if (args is ["--log", .. var asked]) { Console.WriteLine(Log.Extract(asked)); return; }
 #if WINDOWS
-        if (!WindowsOnce.Claim()) return;
         Log.Start(Log.File);
 #if TRIAL
         Log.IsDetailed = true;
 #endif
-        Console.Error.WriteLine($"打开了，v0.7{(Log.IsDetailed ? " 测试版" : "")}，Windows {Environment.OSVersion.Version}");
+        if (!WindowsSetup.Settle(args) || !WindowsOnce.Claim()) return;
+        Console.Error.WriteLine($"打开了，{NotchApp.Version}，Windows {Environment.OSVersion.Version}，在 {Path.GetDirectoryName(Environment.ProcessPath)}");
 #endif
         AppBuilder.Configure<NotchApp>()
             .UsePlatformDetect()
@@ -38,6 +38,13 @@ public sealed class NotchApp : Application
     private static readonly TimeSpan Dwell = TimeSpan.FromMilliseconds(400);
 
     public NotchApp() => Name = "Notch";
+
+    /// 写在 App.csproj 里，设置最底下看得到。
+    public static string Version { get; } = "版本 " + typeof(NotchApp).Assembly.GetName().Version!.ToString(2)
+#if TRIAL
+        + " 测试版"
+#endif
+        ;
 
     private Settings settings = new();
     private ReminderQueue queue = null!;
@@ -142,10 +149,18 @@ public sealed class NotchApp : Application
         if (life.Args?.Contains("--demo") == true) Demo();
         // 等窗口都备好再连，第一轮就能报出密码失效。
         Dispatcher.UIThread.Post(() => _ = calendars.RunAsync());
-        if (Key is null) OpenSettings();
+#if WINDOWS
+        // 放在旁边的密钥存进系统，以后换文件夹、换新版都不会丢。
+        if (secrets.Read("qianwen") is null && Cloud.SavedKey() is { } key)
+            try { secrets.Write("qianwen", key); }
+            catch (IOException e) { Console.Error.WriteLine(e.Message); }
+#endif
+        // 没填密钥要去填；刚换上新版，给看一眼版本号。
+        if (Key is null || life.Args?.Contains("--installed") == true) OpenSettings();
         // 已经开着又双击一次图标，就是想看看设置。
 #if WINDOWS
         WindowsOnce.OnAgain(OpenSettings);
+        WindowsOnce.OnQuit(() => life.Shutdown());
 #endif
         if (this.TryGetFeature<IActivatableLifetime>() is { } again)
             again.Activated += (_, e) => { if (e.Kind == ActivationKind.Reopen) OpenSettings(); };
@@ -158,7 +173,8 @@ public sealed class NotchApp : Application
     /// 设置里填的优先，没有再看以前的密钥文件。
     private string? Key => secrets.Read("qianwen") ?? Cloud.SavedKey();
 
-    private void OpenSettings() => SettingsWindow.Open(calendars, secrets, () => settings, Change, desktop);
+    private void OpenSettings() => SettingsWindow.Open(calendars, secrets, () => settings, Change, desktop,
+        () => (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown());
 
     /// 跟 iCloud 对完一轮。密码失效了打开设置，只开一次。
     private void Synced()

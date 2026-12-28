@@ -31,7 +31,11 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out uint process);
     [LibraryImport("user32", EntryPoint = "GetClassNameW")] private static partial int GetClassName(nint window, char* name, int length);
-    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
+    [LibraryImport("user32")] private static partial int SetWindowRgn(nint window, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraws);
+    [LibraryImport("gdi32")] private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
+    [LibraryImport("user32")] private static partial nint GetDC(nint window);
+    [LibraryImport("user32")] private static partial int ReleaseDC(nint window, nint context);
+    [LibraryImport("gdi32")] private static partial uint GetPixel(nint context, int x, int y);
     [LibraryImport("dwmapi")] private static partial int DwmGetWindowAttribute(nint window, int what, out int value, int size);
     [LibraryImport("dwmapi")] private static partial int DwmSetWindowAttribute(nint window, int what, ref int value, int size);
     [LibraryImport("user32", EntryPoint = "SetWindowsHookExW")] private static partial nint SetWindowsHookEx(
@@ -53,7 +57,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public Microphone Microphone() => new WindowsMicrophone();
     public ISpeaker Speaker { get; } = new WindowsSpeaker();
 
-    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    internal const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private static string Command => $"\"{Environment.ProcessPath}\"";
 
     /// Windows 的滚动消息里不分手指和惯性。
@@ -173,7 +177,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     }
 
     private const int Style = -16, ExStyle = -20;
-    private const nint Caption = 0xC00000, NoActivate = 0x08000000, ToolWindow = 0x80, Layered = 0x80000, Transparent = 0x20, NoBitmap = 0x200000;
+    private const nint Caption = 0xC00000, NoActivate = 0x08000000, ToolWindow = 0x80, Transparent = 0x20;
 
     private long? askedAt;
     private bool isFullscreen;
@@ -246,24 +250,29 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         // 出来、藏起来都不要系统自己的淡入淡出。
         var isOff = 1;
         _ = DwmSetWindowAttribute(handle.Handle, 3, ref isOff, sizeof(int));
-        PassClicks(window, false);
+        // 点它也不抢焦点，不出现在任务切换里。
+        SetWindowLongPtr(handle.Handle, ExStyle, GetWindowLongPtr(handle.Handle, ExStyle) | NoActivate | ToolWindow);
     }
 
-    /// 画面直接交给系统合成的窗口才行，老办法画的加上这个样式会变成一块黑的。
-    public bool CanPassClicks(Window window) =>
-        !isOld && window.TryGetPlatformHandle() is { } handle && (GetWindowLongPtr(handle.Handle, ExStyle) & NoBitmap) != 0;
+    public bool CanTrim(Window window) => !isOld;
 
-    public void PassClicks(Window window, bool passes)
+    public void Trim(Window window, Avalonia.PixelRect? kept)
     {
         if (window.TryGetPlatformHandle() is not { } handle) return;
-        var was = GetWindowLongPtr(handle.Handle, ExStyle);
-        // 点它也不抢焦点，不出现在任务切换里。界面框架有时会把这些样式冲掉，所以每次都整个对一遍。
-        var next = was | NoActivate | ToolWindow;
-        if (!isOld && (was & NoBitmap) != 0) next = (next | Layered) & ~Transparent | (passes ? Transparent : 0);
-        if (next == was) return;
-        SetWindowLongPtr(handle.Handle, ExStyle, next);
-        // 刚加上 Layered 时要说一声不透明，不然整个窗口都不显示。
-        if ((next & Layered) != 0 && (was & Layered) == 0) SetLayeredWindowAttributes(handle.Handle, 0, 255, 2);
+        // 交给系统以后就归它管，不用自己收。
+        var region = kept is { } k ? CreateRectRgn(k.X, k.Y, k.Right, k.Bottom) : 0;
+        if (SetWindowRgn(handle.Handle, region, true) == 0) Console.Error.WriteLine($"窗口没裁成（{Marshal.GetLastSystemError()}）");
+    }
+
+    public bool? IsBlack(int x, int y)
+    {
+        var screen = GetDC(0);
+        if (screen == 0) return null;
+        var color = GetPixel(screen, x, y);
+        _ = ReleaseDC(0, screen);
+        // 取不到时是全 1。
+        if (color == uint.MaxValue) return null;
+        return (color & 0xFF) + (color >> 8 & 0xFF) + (color >> 16 & 0xFF) < 24;
     }
 
     public void Hold(Window window, Avalonia.PixelRect to)

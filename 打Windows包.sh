@@ -22,7 +22,7 @@ import os, zipfile
 root = os.environ['to']
 text = open('Windows说明.txt', encoding='utf-8').read()
 if not os.path.exists(f'{root}/key.txt'):
-    with_key = 'key.txt 是你的千问密钥，要跟 Notch.exe 放在一起。这个文件夹不要发给别人。'
+    with_key = 'key.txt 是你的千问密钥，第一次打开时要跟 Notch.exe 放在一起。这个文件夹不要发给别人。'
     assert with_key in text
     text = text.replace(with_key, '第一次打开会跳出设置，把千问密钥粘进去，按回车。')
 if root.endswith('Test'):

@@ -35,10 +35,13 @@ public interface IDesktop : IDisposable
     event Action? TalkCancelled;
     /// 盖在最上面，又不抢正在打字的窗口。
     void Prepare(Window window);
-    /// 能不能让鼠标穿过窗口。能的话窗口一直一样大，只有里面的黑块在变：
+    /// 能不能把窗口裁成一小块。能的话窗口一直一样大，只有里面的黑块在变：
     /// Windows 上改窗口的大小和位置是两步，居中的东西会歪一下、闪一下。
-    bool CanPassClicks(Window window) => false;
-    void PassClicks(Window window, bool passes) { }
+    bool CanTrim(Window window) => false;
+    /// 只留这一块，按窗口里的像素算。外面的看不见，鼠标也点到后面的软件上。null 是整个窗口。
+    void Trim(Window window, Avalonia.PixelRect? kept) { }
+    /// 屏幕上这一点现在是不是黑的。看不到屏幕就是 null。
+    bool? IsBlack(int x, int y) => null;
     /// 固定大小的窗口该在哪、多大。两块屏幕缩放不一样时，框架算的会是另一块屏幕的。
     void Hold(Window window, Avalonia.PixelRect to) { }
     /// 系统眼里这个窗口现在什么样，写进日志。

@@ -38,6 +38,7 @@ public sealed class SettingsWindow : Window
     public event Action<string>? KeyTyped;
     public event Action<Settings>? Change;
     public event Action<bool>? Startup;
+    public event Action? Quit;
 
     public SettingsWindow()
     {
@@ -59,7 +60,7 @@ public sealed class SettingsWindow : Window
     }
 
     /// 打开设置。已经开着就拿到前面来。
-    public static void Open(CalendarSync sync, ISecrets secrets, Func<Settings> settings, Action<Settings> save, IDesktop desktop)
+    public static void Open(CalendarSync sync, ISecrets secrets, Func<Settings> settings, Action<Settings> save, IDesktop desktop, Action quit)
     {
         if (shown is not null) { Raise(shown, desktop); return; }
         var window = shown = new SettingsWindow();
@@ -95,6 +96,7 @@ public sealed class SettingsWindow : Window
             Refresh();
         };
         window.Change += next => { save(next); Refresh(); };
+        window.Quit += quit;
         window.Startup += isOn => { desktop.StartsWithSystem = isOn; Refresh(); };
         sync.Changed += Refresh;
         window.Closed += (_, _) => { sync.Changed -= Refresh; shown = null; desktop.HasWindow = false; };
@@ -184,6 +186,7 @@ public sealed class SettingsWindow : Window
         cards.Children.Add(Boxed("苹果日历", Calendar()));
         cards.Children.Add(Boxed("听懂说话", Hearing()));
         cards.Children.Add(Boxed("提醒", Options()));
+        cards.Children.Add(new Border { Padding = new Thickness(18, 0), Child = Row(Line(NotchApp.Version), Link("退出 Notch", () => Quit?.Invoke())) });
         typing?.Focus();
     }
 

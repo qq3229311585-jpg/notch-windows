@@ -148,7 +148,7 @@ Desk("9k-播放器-歌词-歌名长", w => w.Open(Singing(paused with { Title = 
 Desk("9l-播放器-歌词-句子长", w => w.Open(Singing(paused, "这一句特别特别长长到一行怎么也写不下只好分成两行来写完它")));
 Desk("9m-播放器-歌词-歌名歌词都长", w => w.Open(Singing(paused with { Title = "把这首特别长的歌名从头到尾一个字一个字地念一遍给你听 (2004 北京演唱会)", Artist = "好几位歌手 / 另一位歌手 / 还有一位" }, "这一句特别特别长长到一行怎么也写不下只好分成两行")));
 
-if (only is not null) return;
+if (only is not null && only is not ["窗口"]) return;
 
 // 停稳时窗口只跟黑块一样大。
 var exact = new NotchWindow(new Nowhere(default));
@@ -168,7 +168,7 @@ Fits("收回药丸", exact.Retract);
 Fits("提醒", () => exact.Open(new DuePage(package, now)));
 exact.Hide();
 
-// Windows 上窗口固定大小：动的时候窗口一点不挪，画出来跟会变大小的一模一样，黑块外面鼠标穿过去。
+// Windows 上窗口固定大小：动的时候窗口一点不挪，画出来跟会变大小的一模一样，只留黑块那一块。
 {
     var place = new Nowhere(default, isFixed: true);
     var (still, loose) = (new NotchWindow(place), new NotchWindow(new Nowhere(default)));
@@ -200,13 +200,9 @@ exact.Hide();
         return stream.ToArray();
     }
     Both(w => w.Pill = new(PillState.Empty));
-    var middle = still.Screens.Primary!.Bounds.Center.X;
-    place.Cursor = (middle, 5);
-    Run(200);
-    var isTaken = !place.Passes;
-    place.Cursor = (middle + 200, 5);
-    Run(200);
-    Check("黑块上接得住鼠标，旁边穿过去", isTaken && place.Passes);
+    var hold = still.Width / 2;
+    bool Trimmed() => place.Kept is { } k && k.X == hold - still.Black.Width / 2 && k.Width == still.Black.Width && (k.Y, k.Height) == (0, still.Black.Height);
+    Check("裁得只剩小块", Trimmed());
     Both(w =>
     {
         var held = new DuePage(package, now);
@@ -214,17 +210,25 @@ exact.Hide();
         held.Fuse.IsHeld = true;
         w.Open(held);
     });
-    place.Cursor = (middle + 150, 60);
-    Run(200);
-    Check("长大以后旁边也接得住", !place.Passes);
+    Check("长大以后跟着放大", Trimmed());
     Both(w => w.Retract());
-    Check("缩回去以后又穿过去", place.Passes);
+    Check("缩回去以后又裁小", Trimmed());
     Both(w => w.Open(Pages.Message("没听清", "再说一次")));
     Both(w => { w.Pill = new(PillState.Hidden); w.Retract(); });
     Check("固定大小时收走会藏起来", !still.IsVisible);
     Check("固定大小时窗口一点不挪", isSteady);
     Check("固定大小时画得一模一样", isSame);
     loose.Hide();
+}
+
+// 有的电脑上固定大小的画不出来：看两次屏幕都不黑，就退回老办法，东西还在。
+{
+    var place = new Nowhere(default, isFixed: true) { Black = false };
+    var window = new NotchWindow(place);
+    window.Pill = new(PillState.Playing, song);
+    Run(2500);
+    Check("画不出来会换回老办法", window.IsVisible && place.Kept is null && new Size(window.Width, window.Height) == window.Black);
+    window.Hide();
 }
 
 // 藏起来、暂停以后不能再按时重画。

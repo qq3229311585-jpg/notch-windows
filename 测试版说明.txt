@@ -3,8 +3,8 @@
 它会把窗口怎么动、有没有卡、主屏幕是不是全屏都记下来，不记你说的话、日程和歌名。
 看到闪了、晃了、该出来没出来，马上右键小图标 →「刚才不对劲」，日志里就记住了那一刻。
 
-万一屏幕顶上出现一大块黑的、去不掉：右键小图标退出，再在这个文件夹里打开 PowerShell，输入
-  .\Notch.exe --old-window
+万一屏幕顶上出现一大块黑的、去不掉：右键小图标退出，再打开 PowerShell，输入
+  & "$env:LOCALAPPDATA\Programs\Notch\Notch.exe" --old-window
 
 取日志（软件开着，在哪个文件夹打开 PowerShell 都行）
   Start-Process (Get-Process Notch).Path -ArgumentList '--log --last 5' -Wait

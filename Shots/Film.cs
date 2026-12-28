@@ -389,9 +389,13 @@ static class Film
 sealed class Nowhere(Avalonia.Size notch, bool isFixed = false) : IDesktop
 {
     public (double X, double Y) Cursor { get; set; } = (-1, -1);
-    public bool Passes { get; private set; }
-    public bool CanPassClicks(Window window) => isFixed;
-    public void PassClicks(Window window, bool passes) => Passes = passes;
+    /// 裁得剩哪一块。
+    public PixelRect? Kept { get; private set; }
+    public bool CanTrim(Window window) => isFixed;
+    public void Trim(Window window, PixelRect? kept) => Kept = kept;
+    /// 屏幕上看到的，测画不出来的时候用。
+    public bool? Black { get; set; } = true;
+    public bool? IsBlack(int x, int y) => Black;
     public TimeSpan Idle => default;
     public bool IsFullscreen => false;
     public Avalonia.Size Notch => notch;
