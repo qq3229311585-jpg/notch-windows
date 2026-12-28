@@ -60,8 +60,8 @@ public sealed class NotchApp : Application
 #if WINDOWS
         desktop = new WindowsDesktop();
 #else
-        // 平时摆出 Windows 上的样子；--mac 是贴着真刘海的样子。
-        var mac = new MacDesktop(likeMac: life.Args?.Contains("--mac") == true);
+        // 平时贴着真刘海；--windows 摆出 Windows 上的样子。
+        var mac = new MacDesktop(likeMac: life.Args?.Contains("--windows") != true);
         mac.Start();
         desktop = mac;
 #endif

@@ -10,6 +10,8 @@ public sealed record Settings
 {
     public RestMode Rest { get; init; } = RestMode.Hidden;
     public FullscreenMode Fullscreen { get; init; } = FullscreenMode.Wait;
+    /// 提示音。
+    public bool Sounds { get; init; } = true;
 
     public static string DefaultPath => Path.Combine(Store.Folder, "settings.json");
 

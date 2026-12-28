@@ -33,6 +33,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public string TalkKey => "Ctrl + L";
     public Avalonia.Size Notch => default;
     public Microphone Microphone() => new WindowsMicrophone();
+    public ISpeaker Speaker { get; } = new Mute();
+    public bool? StartsWithSystem { get => null; set { } }
     public double Top => 0;
     public bool WaitsForAnswer { private get; set; }
     public event Action<bool>? Answered;

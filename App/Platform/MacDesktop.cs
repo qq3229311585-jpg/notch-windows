@@ -5,7 +5,7 @@ using Avalonia.Threading;
 namespace Notch.Platform;
 
 /// 在 Mac 上试用时的那一份：按住 Ctrl+L 说话。
-/// 平时摆出 Windows 上的样子；likeMac 是贴着真刘海的样子。
+/// likeMac 是贴着真刘海；不然摆出 Windows 上的样子。
 public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
 {
     private const string Carbon = "/System/Library/Frameworks/Carbon.framework/Carbon";
@@ -71,6 +71,8 @@ public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
     }
 
     public Microphone Microphone() => new MacMicrophone();
+    public ISpeaker Speaker { get; } = new Mute();
+    public bool? StartsWithSystem { get => null; set { } }
     public event Action? TalkStarted;
     public event Action? TalkEnded;
     // Mac 上只是试用，没接 Esc 取消。

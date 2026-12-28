@@ -7,6 +7,11 @@ public sealed record MediaSession(
     string App, string Title, string Artist, bool IsPlaying,
     TimeSpan Position = default, TimeSpan Duration = default, MediaKind? Hint = null)
 {
+    /// 封面图片的原始内容，png 或 jpg。
+    public byte[]? Cover { get; init; }
+    /// Position 是什么时候量的。正在放的话，现在放到哪要加上过去的时间。
+    public DateTimeOffset At { get; init; } = DateTimeOffset.Now;
+
     /// 软件自己说了就信它；没说再看是什么软件。
     public MediaKind Kind => MediaApps.KindOf(App) ?? Hint ?? MediaKind.Video;
     public string AppName => MediaApps.NameOf(App);

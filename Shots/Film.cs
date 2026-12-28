@@ -81,6 +81,8 @@ static class Film
         public double Top => 0;
         public bool WaitsForAnswer { set { } }
         public event Action<bool>? Answered { add { } remove { } }
+        public ISpeaker Speaker { get; } = new Mute();
+        public bool? StartsWithSystem { get => null; set { } }
         public event Action? TalkStarted { add { } remove { } }
         public event Action? TalkEnded { add { } remove { } }
         public event Action? TalkCancelled { add { } remove { } }
