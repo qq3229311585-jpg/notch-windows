@@ -31,15 +31,17 @@ public sealed class NotchApp : Application
     private IDesktop desktop = null!;
     private NotchWindow window = null!;
 #if WINDOWS
-    private readonly IMediaWatcher player = new WindowsMedia();
+    private readonly IMediaWatcher watcher = new WindowsMedia();
 #else
-    private readonly IMediaWatcher player = new MacMedia();
+    private readonly IMediaWatcher watcher = new MacMedia();
 #endif
     private MediaSession? media;
     private DuePage? due;
     private ConfirmPage? confirm;
-    /// 最近一次打开的清单。
+    /// 鼠标停出来的那一页：清单或者播放器。
     private TodayPage? list;
+    private PlayerPage? player;
+    private readonly Pill pill = new();
     private DispatcherTimer? leaving;
     private bool isPeeking, isListening, isPutAway;
     private DateTime? pointedSince, leftSince;
@@ -70,8 +72,8 @@ public sealed class NotchApp : Application
 #if WINDOWS
         desktop = new WindowsDesktop();
 #else
-        // 平时贴着真刘海；--windows 摆出 Windows 上的样子。
-        var mac = new MacDesktop(likeMac: life.Args?.Contains("--windows") != true);
+        // 平时就是 Windows 上的样子；--notch 贴着真刘海。
+        var mac = new MacDesktop(likeMac: life.Args?.Contains("--notch") == true);
         mac.Start();
         desktop = mac;
 #endif
@@ -84,19 +86,32 @@ public sealed class NotchApp : Application
         // 自己试的时候：--hear a.wav b.wav，拿现成的录音当麦克风；前面加 --auto 就自己按、自己松。
         var files = life.Args?.SkipWhile(a => a != "--hear").Skip(1).ToList() ?? [];
         microphone = files.Count > 0 ? new FakeMicrophone(files) : desktop.Microphone();
-        window = new NotchWindow(desktop) { StaysVisible = settings.Rest == RestMode.Visible };
+        window = new NotchWindow(desktop);
         window.SwipedUp += PutAway;
+        window.PillSwiped += () =>
+        {
+            pill.Dismiss();
+            isPutAway = true;
+            pointedSince = null;
+            UpdatePill();
+        };
         desktop.Answered += yes => confirm?.Answer(yes);
         desktop.TalkStarted += Listen;
         desktop.TalkEnded += () => _ = HeardAsync();
         desktop.TalkCancelled += () => _ = CancelAsync();
-        player.Changed += now => Dispatcher.UIThread.Post(() => { media = now; if (isPeeking) list!.Media = now; });
-        _ = player.StartAsync();
+        watcher.Changed += now => Dispatcher.UIThread.Post(() =>
+        {
+            media = now;
+            if (!isPeeking) return;
+            if (list is not null) list.Media = now;
+            if (player is not null) player.Media = now;
+        });
+        _ = watcher.StartAsync();
         AddTray(life);
         var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         clock.Tick += (_, _) => Beat();
         clock.Start();
-        life.Exit += (_, _) => { player.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
+        life.Exit += (_, _) => { watcher.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
         if (life.Args?.Contains("--demo") == true) Demo();
         // 等窗口都备好再连，第一轮就能报出密码失效。
         Dispatcher.UIThread.Post(() => _ = calendars.RunAsync());
@@ -124,9 +139,13 @@ public sealed class NotchApp : Application
         if (isLapsed && !was) OpenSettings();
     }
 
+    /// 问一下药丸该是什么样。
+    private void UpdatePill() => window.Pill = pill.Update(media, desktop.IsFullscreen, settings, DateTimeOffset.Now);
+
     private void Beat()
     {
-        var isPointed = window.IsPointed(desktop.Cursor);
+        UpdatePill();
+        var isPointed = window.IsPointed(desktop.Cursor) || window.IsDragging;
         // 重复的事要自己翻到下一次。
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
         if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
@@ -157,16 +176,34 @@ public sealed class NotchApp : Application
     {
         lastSync = DateTime.UtcNow;
         queue.Update(agenda.Reminders(DateTime.Now).Concat(demos));
-        if (isPeeking) list!.Update();
+        if (!isPeeking) return;
+        list?.Update();
+        player?.Update();
     }
 
+    /// 放着东西先给播放器，不然是清单。
     private void Peek()
     {
-        list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, command => _ = player.SendAsync(command)) { Media = media };
-        list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
-        window.Open(list);
+        if (media is not null && pill.HasPlayer(DateTimeOffset.Now))
+        {
+            list = null;
+            player = new PlayerPage(agenda, () => DateTime.Now, media, Finish, Send, to => _ = watcher.SeekAsync(to));
+            player.ListWanted += ShowList;
+            window.Open(player);
+        }
+        else ShowList();
         _ = calendars.RunAsync();
     }
+
+    private void ShowList()
+    {
+        player = null;
+        list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, Send) { Media = media };
+        list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
+        window.Open(list);
+    }
+
+    private void Send(MediaCommand command) => _ = watcher.SendAsync(command);
 
     /// 清单里勾掉一件，返回怎么撤销。
     private Action? Finish(Event e, DateTime at)
@@ -474,7 +511,6 @@ public sealed class NotchApp : Application
     private void Change(Settings next)
     {
         settings = queue.Settings = next;
-        window.StaysVisible = next.Rest == RestMode.Visible;
         try { next.Save(Settings.DefaultPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"设置没存上：{e.Message}"); }
     }

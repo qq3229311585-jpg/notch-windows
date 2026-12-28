@@ -5,7 +5,7 @@ using Avalonia.Threading;
 namespace Notch.Platform;
 
 /// 在 Mac 上试用时的那一份：按住 Ctrl+L 说话。
-/// likeMac 是贴着真刘海；不然摆出 Windows 上的样子。
+/// likeMac 是贴着真刘海（--notch）；不然是 Windows 上的样子。
 public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
 {
     private const string Carbon = "/System/Library/Frameworks/Carbon.framework/Carbon";

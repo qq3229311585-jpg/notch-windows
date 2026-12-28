@@ -10,7 +10,7 @@ using Notch.Core;
 
 namespace Notch;
 
-public enum Icon { Undo, Enter, Cross, Again, Play, Pause, Next, Note }
+public enum Icon { Undo, Enter, Cross, Again, Play, Pause, Next, Previous, Back, Forward, Note }
 
 /// 能左右滑的页面。
 public interface ITurnable
@@ -69,10 +69,14 @@ public static class Look
             Icon.Again => "M12.9,8.4 A4.9,4.9 0 1 1 11.3,4.4 M11.5,1.9 V4.8 H8.6",
             Icon.Play => "M5.6,3.6 L12.4,8 L5.6,12.4 Z",
             Icon.Next => "M3.8,4 L10,8 L3.8,12 Z M12.4,4 V12",
+            Icon.Previous => "M12.2,4 L6,8 L12.2,12 Z M3.6,4 V12",
+            // 退 10 秒、进 10 秒：两个尖，不写数字。
+            Icon.Back => "M8,4 L2.4,8 L8,12 Z M14,4 L8.4,8 L14,12 Z",
+            Icon.Forward => "M8,4 L13.6,8 L8,12 Z M2,4 L7.6,8 L2,12 Z",
             Icon.Note => "M6.4,11.6 V3.6 L12.6,2.4 V10.4 M6.4,11.6 A1.8,1.5 0 1 1 2.8,11.6 A1.8,1.5 0 1 1 6.4,11.6 M12.6,10.4 A1.8,1.5 0 1 1 9,10.4 A1.8,1.5 0 1 1 12.6,10.4",
             _ => "M5.8,3.8 V12.2 M10.2,3.8 V12.2",
         }),
-        Stroke = color, Fill = icon is Icon.Play or Icon.Next ? White : null, StrokeThickness = 1.6,
+        Stroke = color, Fill = icon is Icon.Play or Icon.Next or Icon.Previous or Icon.Back or Icon.Forward ? White : null, StrokeThickness = 1.6,
         StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = 16, Height = 16, Stretch = Stretch.None,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
     };
@@ -552,35 +556,45 @@ public sealed class Handover : Moving
     }
 }
 
-/// 那块黑的本身：下面两个圆角，底边能往下坠一块。大小自己慢慢变。
+/// 那块黑的本身。浮着时四个角都是圆的；贴着真刘海时上面是直的。大小自己慢慢变。
 public sealed class Blob : Moving
 {
     public static readonly TimeSpan Length = TimeSpan.FromSeconds(0.5);
     /// 圆点交给卡片那一下长得慢一点。
     public static readonly TimeSpan Handed = TimeSpan.FromSeconds(0.62);
+    /// 弹的那一下会超出一点，四周多要这么几个像素。
+    private const double Spare = 4;
     private TimeSpan length = Length;
     private Size from, to;
     private double time = 1, radius = 20, oldRadius = 20, moreWidth, moreHeight, bump, bumpX;
 
     /// 上面两边往外撇多少，像从真刘海里长出来。没有真刘海就是 0。
     public double Flare { get; init; }
+    /// 会往下坠的时候，地方提前留够，不用一下一下改窗口。
+    private bool isSagging;
 
     public Blob() => IsHitTestVisible = false;
+
+    /// 窗口要多大才装得下。
+    public event Action? Reframed;
+    /// 长大缩小的每一帧。
+    public event Action? Stepped;
 
     protected override bool IsMoving => time < 1;
 
     protected override void Advance(double seconds)
     {
         time += seconds / length.TotalSeconds;
+        Stepped?.Invoke();
         // 变小时窗口要等黑块收完才跟着变小，不然会切掉一截。
-        if (time >= 1) InvalidateMeasure();
+        if (time >= 1) Reframed?.Invoke();
     }
 
-    /// 有真刘海时带一点点弹，跟 Mac 版一个手感；贴着屏幕边滑下来的不弹。
+    /// 带一点点弹，跟 Mac 版一个手感。
     private double Progress => time >= 1 ? 1
-        : Flare > 0 ? 1 - Math.Exp(-7.5 * time) * (Math.Cos(5.2 * time) + 7.5 / 5.2 * Math.Sin(5.2 * time)) : Look.Ease(time);
+        : 1 - Math.Exp(-7.5 * time) * (Math.Cos(5.2 * time) + 7.5 / 5.2 * Math.Sin(5.2 * time));
 
-    private Size Now
+    public Size Now
     {
         get
         {
@@ -589,16 +603,33 @@ public sealed class Blob : Moving
         }
     }
 
+    /// 长成之后的大小。
+    public Size Target => to;
+
+    public Size Room
+    {
+        get
+        {
+            var room = time < 1
+                ? new Size(Math.Max(from.Width, to.Width) + Spare * 2, Math.Max(from.Height, to.Height) + Spare)
+                : to;
+            return isSagging ? room + new Size(32, 52) : room;
+        }
+    }
+
     public void Resize(Size size, double radius, bool animated, TimeSpan? over = null)
     {
-        if (size == to && animated) return;
+        if (size == to && radius == this.radius && animated) return;
         length = over ?? Length;
         (oldRadius, this.radius) = (this.radius, radius);
         (from, to) = (animated ? Now + new Size(moreWidth, moreHeight) : size, size);
         moreWidth = moreHeight = 0;
         time = animated ? 0 : 1;
         if (!animated) bump = 0;
-        InvalidateMeasure();
+        isSagging = false;
+        Reframed?.Invoke();
+        Stepped?.Invoke();
+        InvalidateVisual();
         Wake();
     }
 
@@ -608,7 +639,7 @@ public sealed class Blob : Moving
         if (Math.Abs(height - to.Height) < 0.5) return;
         if (time >= 1) from = new Size(to.Width, height);
         to = new Size(to.Width, height);
-        InvalidateMeasure();
+        Reframed?.Invoke();
         InvalidateVisual();
     }
 
@@ -616,12 +647,9 @@ public sealed class Blob : Moving
     public void Sag(double width, double height, double bump, double x)
     {
         (moreWidth, moreHeight, this.bump, bumpX) = (width, height, bump, x);
+        if (!isSagging) { isSagging = true; Reframed?.Invoke(); }
         InvalidateVisual();
     }
-
-    // 弹的那一下会超出一点，留点地方。
-    protected override Size MeasureOverride(Size available) =>
-        new(0, time < 1 ? Math.Max(from.Height, to.Height) + (Flare > 0 ? 4 : 0) : to.Height);
 
     public override void Render(DrawingContext c)
     {
@@ -632,13 +660,22 @@ public sealed class Blob : Moving
         var sag = time < 1 ? bump * (1 - Look.Ease(time)) : bump;
         var left = (Bounds.Width - width) / 2;
         var right = left + width;
-        var r = Math.Min(oldRadius + (radius - oldRadius) * Math.Clamp(time, 0, 1), bottom);
+        var r = Math.Min(oldRadius + (radius - oldRadius) * Math.Clamp(time, 0, 1), Math.Min(bottom, width) / 2);
         var shape = new StreamGeometry();
         using (var g = shape.Open())
         {
-            g.BeginFigure(new Point(left - Flare, 0), true);
-            g.LineTo(new Point(right + Flare, 0));
-            g.QuadraticBezierTo(new Point(right, 0), new Point(right, Flare));
+            if (Flare > 0)
+            {
+                g.BeginFigure(new Point(left - Flare, 0), true);
+                g.LineTo(new Point(right + Flare, 0));
+                g.QuadraticBezierTo(new Point(right, 0), new Point(right, Flare));
+            }
+            else
+            {
+                g.BeginFigure(new Point(left + r, 0), true);
+                g.LineTo(new Point(right - r, 0));
+                g.ArcTo(new Point(right, r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            }
             g.LineTo(new Point(right, bottom - r));
             g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
             if (sag > 0.3)
@@ -652,8 +689,16 @@ public sealed class Blob : Moving
             }
             g.LineTo(new Point(left + r, bottom));
             g.ArcTo(new Point(left, bottom - r), new Size(r, r), 0, false, SweepDirection.Clockwise);
-            g.LineTo(new Point(left, Flare));
-            g.QuadraticBezierTo(new Point(left, 0), new Point(left - Flare, 0));
+            if (Flare > 0)
+            {
+                g.LineTo(new Point(left, Flare));
+                g.QuadraticBezierTo(new Point(left, 0), new Point(left - Flare, 0));
+            }
+            else
+            {
+                g.LineTo(new Point(left, r));
+                g.ArcTo(new Point(left + r, 0), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            }
             g.EndFigure(true);
         }
         c.DrawGeometry(Brushes.Black, null, shape);

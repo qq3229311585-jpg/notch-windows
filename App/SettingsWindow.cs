@@ -297,6 +297,8 @@ public sealed class SettingsWindow : Window
         yield return Option("提示音", s.Sounds, () => Change?.Invoke(s with { Sounds = !s.Sounds }));
         if (state.StartsWithSystem is { } starts) yield return Option("开机自动打开", starts, () => Startup?.Invoke(!starts));
         if (!state.HasNotch)
+            yield return Option("播放时露出药丸", s.ShowsPlaying, () => Change?.Invoke(s with { ShowsPlaying = !s.ShowsPlaying }));
+        if (!state.HasNotch)
             yield return Option("平常露一小块", s.Rest == RestMode.Visible,
                 () => Change?.Invoke(s with { Rest = s.Rest == RestMode.Visible ? RestMode.Hidden : RestMode.Visible }));
         yield return Option("全屏时照样弹", s.Fullscreen == FullscreenMode.Show,

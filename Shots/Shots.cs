@@ -64,7 +64,7 @@ List("7e-清单-没事", []);
 List("7f-清单-明天", Sample.Full, (_, page) => page.Turn(0.84, default, default));
 List("7g-清单-别的天没事", Sample.Full, (_, page) => page.Jump(3));
 List("7h-清单-音乐", Sample.Full, media: new MediaSession("cloudmusic.exe", "晴天", "周杰伦", true,
-    TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(269)) { Cover = Cover() });
+    TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(269)) { Cover = Sample.Song().Cover });
 List("7i-清单-视频", [], media: new MediaSession("bilibili.exe", "【4K】一口气看完故宫建成的六百年历史全纪录", "", false,
     TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(700)));
 
@@ -90,6 +90,73 @@ Shoot("检查-点数字", clicked, window =>
 Check("点数字", chosen.SequenceEqual([10]) && clicked.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "10 分钟后"));
 List("检查-点日子", Sample.Full, (window, _) => Click(window, new(323, 34)),
     check: (page, _) => Check("点日子", page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "周五")));
+
+// 下面这些用真的窗口画：浮着的药丸和播放器。
+var song = Sample.Song();
+Desk("8a-药丸-音乐", w => w.Pill = new(PillState.Playing, false, song));
+Desk("8b-药丸-视频", w => w.Pill = new(PillState.Playing, false, Sample.Video()));
+Desk("8c-药丸-视频没时长", w => w.Pill = new(PillState.Playing, false, Sample.Video(duration: 0)));
+Desk("8d-药丸-没封面", w => w.Pill = new(PillState.Playing, false, Sample.Song(cover: false)));
+Desk("8e-药丸-暂停", w => w.Pill = new(PillState.Paused, false, song with { IsPlaying = false }));
+Desk("8e2-药丸-视频暂停", w => w.Pill = new(PillState.Paused, false, Sample.Video(isPlaying: false)));
+Desk("8f-药丸-露歌名", w => w.Pill = new(PillState.Playing, true, song));
+Desk("8g-药丸-歌名很长", w => w.Pill = new(PillState.Playing, true, Sample.Song("把这首特别长的歌名从头到尾念一遍给你听 (Live 版)")));
+Desk("8h-药丸-视频露名字", w => w.Pill = new(PillState.Playing, true, Sample.Video()));
+Desk("8i-药丸-空", w => w.Pill = new(PillState.Empty));
+
+var full = Sample.Agenda(Path.Combine(folder, "数据-播放器"), Sample.Full);
+var nothing = Sample.Agenda(Path.Combine(folder, "数据-播放器-没事"), []);
+PlayerPage Playing(MediaSession media, Agenda? agenda = null) => new(agenda ?? full, () => Sample.Now, media, (_, _) => () => { }, _ => { }, _ => { });
+Desk("9a-播放器-音乐", w => w.Open(Playing(song)));
+Desk("9b-播放器-视频", w => w.Open(Playing(Sample.Video())));
+Desk("9c-播放器-不能跳", w => w.Open(Playing(Sample.Video(canSeek: false))));
+Desk("9d-播放器-拖进度", w =>
+{
+    var page = Playing(song);
+    w.Open(page);
+    Run(700);
+    var line = page.Children[1];
+    var from = line.TranslatePoint(new(80, 8), w)!.Value;
+    w.MouseMove(from);
+    w.MouseDown(from, MouseButton.Left);
+    w.MouseMove(from + new Point(100, 0), RawInputModifiers.LeftMouseButton);
+    Check("拖进度时认得出", w.IsDragging);
+});
+Desk("9e-播放器-没时长", w => w.Open(Playing(Sample.Video(canSeek: false, duration: 0))));
+Desk("9f-播放器-没歌手没封面", w => w.Open(Playing(Sample.Song(artist: "", cover: false))));
+Desk("9g-播放器-没别的事", w => w.Open(Playing(song, nothing)));
+
+// 藏起来、暂停以后不能再按时重画。
+var quiet = new NotchWindow(new Nowhere(default));
+quiet.Pill = new(PillState.Playing, false, song);
+Run(700);
+Check("在放时在画", quiet.IsTicking);
+quiet.Pill = new(PillState.Paused, false, song with { IsPlaying = false });
+Run(700);
+Check("暂停后不画", !quiet.IsTicking);
+quiet.Pill = new(PillState.Playing, false, song);
+quiet.Pill = new(PillState.Hidden);
+Run(700);
+Check("藏起后不画", !quiet.IsTicking && !quiet.IsVisible);
+quiet.Pill = new(PillState.Playing, false, song);
+Run(700);
+quiet.Open(Pages.Message("取快递"));
+Run(700);
+Check("卡片盖住时不画", !quiet.IsTicking);
+quiet.Retract();
+Run(1200);
+Check("收回药丸接着画", quiet.IsTicking && quiet.IsVisible);
+
+void Desk(string name, Action<NotchWindow> act, int after = 900)
+{
+    var window = new NotchWindow(new Nowhere(default));
+    act(window);
+    Run(after);
+    using var image = Film.Desk(window);
+    using var file = File.Create(Path.Combine(folder, name + ".png"));
+    image.Save(file, new PngBitmapEncoderOptions());
+    window.Hide();
+}
 
 static void Check(string name, bool isRight) => Console.WriteLine($"{name}：{(isRight ? "对" : "不对")}");
 
@@ -126,19 +193,6 @@ static Point Row(Window window, Control page, string title, double x)
     return new(x, name.TranslatePoint(new(0, name.Bounds.Height / 2), window)!.Value.Y);
 }
 
-static byte[] Cover()
-{
-    using var image = new RenderTargetBitmap(new PixelSize(80, 80));
-    using (var c = image.CreateDrawingContext())
-    {
-        c.FillRectangle(new SolidColorBrush(Color.FromRgb(90, 140, 190)), new Rect(0, 0, 80, 80));
-        c.DrawEllipse(Brushes.Khaki, null, new Point(52, 28), 14, 14);
-    }
-    var stream = new MemoryStream();
-    image.Save(stream, new PngBitmapEncoderOptions());
-    return stream.ToArray();
-}
-
 void Shoot(string name, Control page, Action<Window>? act = null, int after = 700)
 {
     var window = new Window
@@ -147,7 +201,7 @@ void Shoot(string name, Control page, Action<Window>? act = null, int after = 70
         FontFamily = new FontFamily("PingFang SC"),
         Content = new Border
         {
-            Width = NotchWindow.OpenWidth, Background = Brushes.Black, CornerRadius = new CornerRadius(0, 0, 24, 24),
+            Width = NotchWindow.OpenWidth, Background = Brushes.Black, CornerRadius = new CornerRadius(26),
             Padding = new Thickness(NotchWindow.Side, 20), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, Child = page,
         },
     };

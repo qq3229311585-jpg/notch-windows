@@ -1,4 +1,7 @@
 // 画图和录动画用的一天：周一 17:30。
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Notch.Core;
 
 static class Sample
@@ -25,6 +28,31 @@ static class Sample
         At("下楼吃饭", 0, 18, 30), At("去洗澡", 0, 19, 30), At("给妈打电话", 0, 20),
         At("把这个月的报销单和发票一起交到三楼财务", 0, 21), At("睡觉", 0, 23),
     ];
+
+    public static MediaSession Song(string title = "晴天", string artist = "周杰伦", bool isPlaying = true, bool cover = true) =>
+        new("cloudmusic.exe", title, artist, isPlaying, TimeSpan.FromSeconds(83), TimeSpan.FromSeconds(245))
+        { Cover = cover ? Cover : null, CanSeek = true };
+
+    public static MediaSession Video(bool canSeek = true, int duration = 700, bool isPlaying = true) =>
+        new("bilibili.exe", "一口气看完故宫六百年", "", isPlaying, TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(duration))
+        { CanSeek = canSeek };
+
+    private static byte[]? cover;
+
+    private static byte[] Cover => cover ??= Draw();
+
+    private static byte[] Draw()
+    {
+        using var image = new RenderTargetBitmap(new PixelSize(80, 80));
+        using (var c = image.CreateDrawingContext())
+        {
+            c.FillRectangle(new SolidColorBrush(Color.FromRgb(90, 140, 190)), new Rect(0, 0, 80, 80));
+            c.DrawEllipse(Brushes.Khaki, null, new Point(52, 28), 14, 14);
+        }
+        var stream = new MemoryStream();
+        image.Save(stream, new PngBitmapEncoderOptions());
+        return stream.ToArray();
+    }
 
     public static Agenda Agenda(string folder, Event[] events)
     {
