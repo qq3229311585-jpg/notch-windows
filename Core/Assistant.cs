@@ -52,7 +52,8 @@ public sealed class Assistant(Cloud cloud)
         }
         else
         {
-            names = open.Take(40).Select((e, i) => ($"e{i + 1}", e)).ToDictionary(p => p.Item1, p => p.e);
+            // 手机日历里别的事不发给 AI，反正也不能在这边改。
+            names = open.Where(e => !e.IsReadOnly).Take(40).Select((e, i) => ($"e{i + 1}", e)).ToDictionary(p => p.Item1, p => p.e);
             messages =
             [
                 new JsonObject { ["role"] = "system", ["content"] = Prompt },

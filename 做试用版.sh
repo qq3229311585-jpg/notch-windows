@@ -10,7 +10,8 @@ app=$to/Notch.app
 rm -rf $to out/mac-build
 dotnet publish App -f net10.0 -r osx-arm64 -c Release --self-contained -p:PublishSingleFile=true \
   -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out/mac-build -v q --nologo
-mkdir -p $app/Contents/MacOS
+mkdir -p $app/Contents/MacOS $app/Contents/Resources
+cp App/Icon.icns $app/Contents/Resources/
 mv out/mac-build/Notch $app/Contents/MacOS/
 rm -rf out/mac-build
 cat > $app/Contents/Info.plist <<'P'
@@ -20,8 +21,9 @@ cat > $app/Contents/Info.plist <<'P'
 <key>CFBundleIdentifier</key><string>local.notch.trial</string>
 <key>CFBundleName</key><string>Notch</string>
 <key>CFBundleExecutable</key><string>Notch</string>
+<key>CFBundleIconFile</key><string>Icon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2</string>
+<key>CFBundleShortVersionString</key><string>0.3</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>

@@ -44,6 +44,13 @@ public sealed class NotchApp : Application
     /// 正在听懂的这一句。又按一次就作废，不会两句都记上。
     private CancellationTokenSource thinking = new();
     private Agenda agenda = null!;
+#if WINDOWS
+    private readonly ISecrets secrets = new WindowsSecrets();
+#else
+    private readonly ISecrets secrets = new MacSecrets();
+#endif
+    private CalendarSync calendars = null!;
+    private bool isLapsed;
     // 每次说话都重新读，填好密钥不用重开。
     private Cloud? cloud;
     private Microphone microphone = null!;
@@ -67,6 +74,11 @@ public sealed class NotchApp : Application
         desktop = mac;
 #endif
         agenda = new Agenda(Path.Combine(Store.Folder, "events.json"));
+        calendars = new CalendarSync(agenda, () => secrets.Read("icloud"), v => secrets.Write("icloud", v), () => settings, Change);
+        calendars.Changed += Synced;
+        var every = new DispatcherTimer { Interval = TimeSpan.FromMinutes(3) };
+        every.Tick += (_, _) => _ = calendars.RunAsync();
+        every.Start();
         // 自己试的时候：--hear a.wav b.wav，拿现成的录音当麦克风；前面加 --auto 就自己按、自己松。
         var files = life.Args?.SkipWhile(a => a != "--hear").Skip(1).ToList() ?? [];
         microphone = files.Count > 0 ? new FakeMicrophone(files) : desktop.Microphone();
@@ -84,11 +96,27 @@ public sealed class NotchApp : Application
         clock.Start();
         life.Exit += (_, _) => { player.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
         if (life.Args?.Contains("--demo") == true) Demo();
-        if (Cloud.FindKey(Cloud.KeyFile) is null) OpenKeyFile();
+        // 等窗口都备好再连，第一轮就能报出密码失效。
+        Dispatcher.UIThread.Post(() => _ = calendars.RunAsync());
+        if (Key is null) OpenSettings();
         if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
         Dispatcher.UIThread.Post(() => window.Warm(Pages.Saved(
             [new Event("", "取快递", DateTime.Now) { Location = "驿站" }], [], "几点？", DateTime.Now, _ => { })), DispatcherPriority.Background);
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// 设置里填的优先，没有再看以前的密钥文件。
+    private string? Key => secrets.Read("qianwen") ?? Cloud.FindKey(Cloud.KeyFile);
+
+    private void OpenSettings() => SettingsWindow.Open(calendars, secrets, () => settings, Change, desktop);
+
+    /// 跟 iCloud 对完一轮。密码失效了打开设置，只开一次。
+    private void Synced()
+    {
+        Sync();
+        var was = isLapsed;
+        isLapsed = calendars.Trouble == SyncTrouble.BadPassword;
+        if (isLapsed && !was) OpenSettings();
     }
 
     private void Beat()
@@ -132,6 +160,7 @@ public sealed class NotchApp : Application
         list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, command => _ = player.SendAsync(command)) { Media = media };
         list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
         window.Open(list);
+        _ = calendars.RunAsync();
     }
 
     /// 清单里勾掉一件，返回怎么撤销。
@@ -237,10 +266,10 @@ public sealed class NotchApp : Application
         isListening = true;
         talkedAt = DateTime.Now;
         window.Open(Pages.Listening(out voice));
-        if (Cloud.FindKey(Cloud.KeyFile) is not { } key)
+        if (Key is not { } key)
         {
             isListening = false;
-            Tell("还没填密钥", "在菜单里点「填密钥」");
+            Tell("还没填密钥", "在菜单里点「设置」");
             return;
         }
         if (cloud?.Key != key) { cloud?.Dispose(); cloud = new Cloud(key); }
@@ -313,7 +342,7 @@ public sealed class NotchApp : Application
             if (stop.IsCancellationRequested) return;
             var (title, detail) = e.Trouble switch
             {
-                Trouble.BadKey => ("密钥不能用", "点菜单里的「填密钥」看看"),
+                Trouble.BadKey => ("密钥不能用", "在菜单里点「设置」看看"),
                 Trouble.NoMoney => ("千问账户没钱了", "充值以后再试"),
                 Trouble.Offline => ("没连上网", "刚才那句还留着"),
                 Trouble.Slow => ("等太久了", "刚才那句还留着"),
@@ -405,6 +434,7 @@ public sealed class NotchApp : Application
         {
             var before = agenda.Set(changes);
             Sync();
+            _ = calendars.RunAsync();
             return before;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -452,47 +482,15 @@ public sealed class NotchApp : Application
             item.Click += (_, _) => run();
             return item;
         }
-        NativeMenuItem Option(string text, Func<bool> isOn, Action flip)
-        {
-            var item = new NativeMenuItem(text) { ToggleType = MenuItemToggleType.CheckBox, IsChecked = isOn() };
-            item.Click += (_, _) => { flip(); item.IsChecked = isOn(); };
-            return item;
-        }
         var menu = new NativeMenu
         {
-            Option("平常露一小块", () => settings.Rest == RestMode.Visible, () => Change(settings with
-                { Rest = settings.Rest == RestMode.Visible ? RestMode.Hidden : RestMode.Visible })),
-            Option("全屏时照样弹", () => settings.Fullscreen == FullscreenMode.Show, () => Change(settings with
-                { Fullscreen = settings.Fullscreen == FullscreenMode.Show ? FullscreenMode.Wait : FullscreenMode.Show })),
-            Option("提示音", () => settings.Sounds, () => Change(settings with { Sounds = !settings.Sounds })),
-            new NativeMenuItemSeparator(),
-            Item("填密钥", OpenKeyFile),
+            Item("设置", OpenSettings),
             Item("弹一条假的看看", Demo),
             new NativeMenuItem($"按住 {desktop.TalkKey} 说话") { IsEnabled = false },
             new NativeMenuItemSeparator(),
             Item("退出", () => life.Shutdown()),
         };
-        if (desktop.StartsWithSystem is not null)
-            menu.Items.Insert(3, Option("开机自动打开", () => desktop.StartsWithSystem == true, () => desktop.StartsWithSystem = desktop.StartsWithSystem != true));
         TrayIcon.SetIcons(this, [new TrayIcon { Icon = Mark(), ToolTipText = "Notch", Menu = menu }]);
-    }
-
-    private static void OpenKeyFile()
-    {
-        try
-        {
-            if (!File.Exists(Cloud.KeyFile))
-            {
-                Directory.CreateDirectory(Store.Folder);
-                File.WriteAllText(Cloud.KeyFile, "把千问的密钥贴在下面一行，保存就行。只留在这台电脑上，不要发给别人。\n\n");
-                if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(Cloud.KeyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Cloud.KeyFile) { UseShellExecute = true });
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-        {
-            Console.Error.WriteLine($"密钥文件打不开：{e.Message}");
-        }
     }
 
     /// 一小块刘海，当图标。

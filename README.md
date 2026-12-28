@@ -2,7 +2,7 @@
 
 同一份代码：Mac 上试功能，Windows 上正式用。
 
-- `Core`：提醒什么时候弹、记下的事、连千问（语音和 AI）、两个选项、认播放软件。不碰界面，都有测试。
+- `Core`：提醒什么时候弹、记下的事、连千问（语音和 AI）、跟 iCloud 日历对、选项、认播放软件。不碰界面，都有测试。
 - `Core/Voice`：给 AI 的提示词和工具。改一个字都要用 `Try` 重新考。
 - `App`：弹窗。`App/Platform` 里是两个系统各写一份的部分。
 - `Try`：连网考 AI，考题在 `Try/考题.json`，用法写在 `Try.cs` 开头。
@@ -10,13 +10,13 @@
 
 常用：`dotnet test Tests`，`zsh 做试用版.sh`（改了代码以后），`zsh 试用.sh`。
 
-语音是 `qwen3-asr-flash`，AI 是 `deepseek-v4.1-flash`，都在千问平台，一把密钥。密钥在 `Application Support/Notch/key.txt`（Windows 是 `%AppData%\Notch\key.txt`），菜单「填密钥」会打开它。
+语音是 `qwen3-asr-flash`，AI 是 `deepseek-v4.1-flash`，都在千问平台，一把密钥。密钥和 App 专用密码都在菜单「设置」里填，存在钥匙串（Windows 是凭据管理器）。没在设置里填过密钥，就用以前的 `Application Support/Notch/key.txt`。
 
 日程和提醒的分法：过了那个点就过去了的是日程，没做还得补的是提醒；用户说了就听用户的。
 
 打 Windows 版：`dotnet publish App -f net10.0-windows10.0.19041.0 -r win-x64 -c Release --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/windows`
 
-还没接：iCloud 日历（现在只记在本机 `events.json`）、提示音、开机自启。
+记下的事在本机 `events.json`，连了苹果日历就两边对，规矩写在 `ICLOUD.md`。手机日历里别的事只提醒，不改，也不发给 AI。
 
 弹窗上两指往上滑：现在不想管，先放着：不再弹，留在清单里，等说做完了或者改时间。改和删先问一声：回车是同意，点叉、Esc、往上滑、等线走完都是不动。
 
@@ -24,4 +24,4 @@ Windows 上从屏幕顶上滑下来。Mac 试用从真刘海里长出来；加 `
 
 说话是按住 Ctrl+L，两个系统一样；开着时别的软件收不到 Ctrl+L。
 
-到 Windows 上要看：Ctrl+L 拦得住、松得开；麦克风没在 Windows 上跑过。
+到 Windows 上要看：Ctrl+L 拦得住、松得开；麦克风、提示音、正在播放、存密码、开机自启都没在 Windows 上跑过。

@@ -22,6 +22,19 @@ public sealed record Event(string Id, string Title, DateTime Start)
     /// 重复的事，做完到哪一次了。
     public DateTime? DoneUntil { get; init; }
 
+    /// 本机改了还没传到 iCloud。
+    public bool IsDirty { get; init; }
+    /// 删掉了，但 iCloud 上那份还没删。留着当记号，哪里都不显示。
+    public bool IsDeleted { get; init; }
+    /// 手机日历里的，只能看和提醒。Calendar 是哪个日历。
+    public bool IsReadOnly { get; init; }
+    public string? Calendar { get; init; }
+    /// 是在手机上建的。换记事的日历时不抄过去。
+    public bool IsFromPhone { get; init; }
+    /// 在 iCloud 上的地址和版本。
+    public string? Href { get; init; }
+    public string? Etag { get; init; }
+
     /// 现在该管哪一次：到点还没做的那次，没有就是下一次。
     public DateTime Current(DateTime now)
     {
@@ -37,6 +50,8 @@ public sealed record Event(string Id, string Title, DateTime Start)
             };
             if (Repeat == Repeat.Weekdays && at.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
             if (at <= DoneUntil) continue;
+            // 过去了的那次日程就不管了，看下一次。
+            if (Kind == Kind.Event && now - at >= Agenda.Over) continue;
             if (at.AddMinutes(-RemindBefore) > now) return reached ?? at;
             reached = at;
         }
@@ -117,15 +132,15 @@ public sealed record Event(string Id, string Title, DateTime Start)
     };
 }
 
-/// 记下的所有事。先存在这台电脑上，接上 iCloud 以后从那边来。
+/// 记下的所有事。存在这台电脑上，接了 iCloud 的话由 CalendarSync 两边对。
 public sealed class Agenda
 {
     /// 提醒错过了，几天之内还补弹。
     private static readonly TimeSpan Late = TimeSpan.FromDays(3);
     /// 日程开始这么久以后，就当过去了。
-    private static readonly TimeSpan Over = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan Over = TimeSpan.FromHours(1);
     /// 有地点就是要动身，提前几分钟叫一声。
-    private const int Travel = 10;
+    internal const int Travel = 10;
     private readonly string path;
     private readonly Dictionary<string, Event> events;
 
@@ -135,29 +150,46 @@ public sealed class Agenda
         events = (Store.Load<List<Event>>(path) ?? []).ToDictionary(e => e.Id);
     }
 
-    public Event? Find(string id) => events.GetValueOrDefault(id);
+    public Event? Find(string id) => events.GetValueOrDefault(id) is { IsDeleted: false } e ? e : null;
 
     /// 加、改、删都走这里，null 是删掉。返回原来的样子，再传进来就是撤销。
+    /// 在 iCloud 上的地址和版本以存着的为准，传进来的可能是旧的。
     public IReadOnlyDictionary<string, Event?> Set(IEnumerable<KeyValuePair<string, Event?>> changes)
     {
         var before = new Dictionary<string, Event?>();
+        var raw = new Dictionary<string, Event?>();
         foreach (var (id, value) in changes)
         {
-            before.TryAdd(id, events.GetValueOrDefault(id));
-            if (value is null) events.Remove(id); else events[id] = value;
+            var old = events.GetValueOrDefault(id);
+            raw.TryAdd(id, old);
+            before.TryAdd(id, Find(id));
+            if (old is { IsReadOnly: true }) continue;
+            if (value is not null) Keep(id, value with { IsDirty = true, IsDeleted = false, Href = old?.Href, Etag = old?.Etag });
+            else Keep(id, old?.Href is null ? null : old with { IsDeleted = true, IsDirty = true });
         }
-        try { Store.Save(path, events.Values.OrderBy(e => e.Start).ToList()); }
+        try { Commit(); }
         catch
         {
-            foreach (var (id, value) in before) if (value is null) events.Remove(id); else events[id] = value;
+            foreach (var (id, value) in raw) Keep(id, value);
             throw;
         }
         return before;
     }
 
+    /// 下面四个给同步用：连删掉的记号一起看，原样放进去，不当成本机改的。
+    internal IEnumerable<Event> All => events.Values;
+    internal Event? Raw(string id) => events.GetValueOrDefault(id);
+
+    internal void Keep(string id, Event? value)
+    {
+        if (value is null) events.Remove(id); else events[id] = value;
+    }
+
+    internal void Commit() => Store.Save(path, events.Values.OrderBy(e => e.Start).ToList());
+
     /// 还没做、还没过去的，按时间排。
     public IReadOnlyList<Event> Open(DateTime now) => [.. events.Values
-        .Where(e => !e.IsDone && (e.IsShelved || now - e.Current(now) < (e.Kind == Kind.Event ? Over : Late)))
+        .Where(e => !e.IsDeleted && !e.IsDone && (e.IsShelved || now - e.Current(now) < (e.Kind == Kind.Event ? Over : Late)))
         .OrderBy(e => e.Current(now)).ThenBy(e => e.Id)];
 
     /// 清单里某一天排着的。跟 Open 不一样：今天过去了的日程还留着，重复的事哪天有就哪天列。
@@ -165,7 +197,7 @@ public sealed class Agenda
     public IReadOnlyList<(Event Event, DateTime At)> Day(DateTime day, DateTime now)
     {
         var list = new List<(Event Event, DateTime At)>();
-        foreach (var e in events.Values.Where(e => !e.IsDone && !e.IsShelved))
+        foreach (var e in events.Values.Where(e => !e.IsDeleted && !e.IsDone && !e.IsShelved))
         {
             if (e.On(day) is { } at) list.Add((e, at));
             else if (day.Date == now.Date && e.Kind == Kind.Todo && e.Current(now) is var late && late.Date < now.Date && now - late < Late)
@@ -174,7 +206,7 @@ public sealed class Agenda
         return [.. list.OrderBy(x => x.At).ThenBy(x => x.Event.Id)];
     }
 
-    public IReadOnlyList<Event> Shelved => [.. events.Values.Where(e => e.IsShelved && !e.IsDone).OrderBy(e => e.Start).ThenBy(e => e.Id)];
+    public IReadOnlyList<Event> Shelved => [.. events.Values.Where(e => !e.IsDeleted && e.IsShelved && !e.IsDone).OrderBy(e => e.Start).ThenBy(e => e.Id)];
 
     public IEnumerable<Reminder> Reminders(DateTime now)
     {
