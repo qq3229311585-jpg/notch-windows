@@ -29,7 +29,7 @@ public sealed class PlayerPage : Panel, IPullable, IHasCover, IWide
         Margin = new Thickness(Edge, Edge, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
     };
     private readonly StackPanel column = new();
-    private readonly RollText title = new(23, true), artist = new(16) { Margin = new Thickness(0, 3, 0, 0) };
+    private readonly SongHead head;
     private readonly Scrubber scrubber = new();
     private readonly TextBlock passed = Time(), total = Time(), room = Time();
     private readonly Grid progress = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10, Margin = new Thickness(0, 15, 0, 0) };
@@ -54,6 +54,7 @@ public sealed class PlayerPage : Panel, IPullable, IHasCover, IWide
     {
         (this.media, this.send, this.seek) = (media, send, seek);
         (Width, Height) = (Card.Width, Card.Height);
+        head = new SongHead(Card.Width - Left - Right, () => scrubber.Where);
         // 左边的时间叠在一个看不见的总时长上，走到两位数时进度条不跳。
         room.Opacity = 0;
         var left = new Panel { Children = { room, passed } };
@@ -67,13 +68,16 @@ public sealed class PlayerPage : Panel, IPullable, IHasCover, IWide
             seek(to);
         };
         scrubber.Moved += () => passed.Text = Format(scrubber.Where);
-        column.Children.AddRange([title, artist, progress, buttons]);
+        column.Children.AddRange([head, progress, buttons]);
         Children.Add(art);
         Children.Add(column);
         Show();
     }
 
     public void Pull() => ListWanted?.Invoke();
+
+    /// 正在放的这首的歌词，没有就是空的。
+    public IReadOnlyList<LyricLine> Lyrics { set => head.Lyrics = value; }
 
     /// 歌停了、软件关了都留着原来的，直到鼠标离开。
     public MediaSession? Media
@@ -98,11 +102,10 @@ public sealed class PlayerPage : Panel, IPullable, IHasCover, IWide
             art.Child = picture is null ? Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim) : null;
         }
         var color = CoverColor.Of(media.Cover);
-        title.Set(media.Title);
-        artist.Set(media.Artist.Length > 0 ? media.Artist : media.AppName, color);
         total.Text = room.Text = Format(media.Duration);
         scrubber.Tint = color;
         scrubber.Session = media;
+        head.Set(media.Title, media.Artist.Length > 0 ? media.Artist : media.AppName, color, media.IsPlaying);
         // 没有时长就没有进度这一行，剩下三样整个竖着居中。
         progress.IsVisible = media.Duration > TimeSpan.Zero;
         column.VerticalAlignment = progress.IsVisible ? VerticalAlignment.Top : VerticalAlignment.Center;

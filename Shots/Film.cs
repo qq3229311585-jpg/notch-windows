@@ -121,6 +121,14 @@ static class Film
             (1.6, w => w.Open(Player())),
             (3.2, w => w.Retract()),
         ]);
+        // 歌词：开着的时候查到了，唱到下一句推上来，换歌又没了。
+        {
+            var page = Player();
+            Take("歌词", default, 5.6, w => w.Open(page), [
+                (0.9, _ => page.Lyrics = Sample.Words()),
+                (4.8, _ => { page.Media = Sample.Song("夜曲", art: Sample.Art.Night); page.Lyrics = []; }),
+            ]);
+        }
         // 没在放时提醒出来，再收走。
         Take("外表-提醒收走", default, 2.4, w => { }, [
             (0.3, w => w.Open(new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now))),

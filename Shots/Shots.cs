@@ -1,4 +1,4 @@
-// 不开窗口，把弹窗每一步画成图，改了界面先看这个。用法：dotnet run --project Shots -- 输出文件夹
+// 不开窗口，把弹窗每一步画成图，改了界面先看这个。用法：dotnet run --project Shots -- 输出文件夹。后面加「只 9j 9k」就只画名字这样开头的，不做检查
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -14,7 +14,9 @@ Directory.CreateDirectory(folder);
 AppBuilder.Configure<Application>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 if (args is [_, "settings"]) { SettingsShots.Draw(folder); return; }
-if (args.Length > 1) { Film.Record(folder, args.ElementAtOrDefault(2)); return; }
+var only = args is [_, "只", .. var names] ? names : null;
+bool IsSkipped(string name) => only?.Any(name.StartsWith) == false;
+if (args.Length > 1 && only is null) { Film.Record(folder, args.ElementAtOrDefault(2)); return; }
 var now = DateTimeOffset.Now;
 var package = new Reminder("a", "取快递", now, "菜鸟驿站");
 Card("1-在听", Pages.Listening(out _));
@@ -100,7 +102,7 @@ Card("检查-点数字", clicked, window =>
     // 四格里的第三格是 10 分钟。
     Click(window, line.TranslatePoint(new(line.Bounds.Width * 0.64, 18), window)!.Value);
 });
-Check("点数字", chosen.SequenceEqual([10]) && clicked.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "10 分钟后"));
+if (only is null) Check("点数字", chosen.SequenceEqual([10]) && clicked.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "10 分钟后"));
 List("检查-点日子", Sample.Full, (window, _) => Click(window, new(22 + 38 * 5.5, 104)),
     check: (page, _) => Check("点日子", page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "12月30日")));
 
@@ -138,6 +140,15 @@ Desk("9f-播放器-没歌手没封面", w => w.Open(Playing(Sample.Song(artist: 
 Desk("9g-播放器-歌名很长", w => w.Open(Playing(Sample.Song("把这首特别长的歌名从头到尾一个字一个字地念一遍给你听 (2004 北京演唱会 Live 版)"))));
 Desk("9h-播放器-深色封面", w => w.Open(Playing(Sample.Song("夜曲", art: Sample.Art.Night))));
 Desk("9i-播放器-黑白封面", w => w.Open(Playing(Sample.Song(art: Sample.Art.Mono))));
+
+PlayerPage Singing(MediaSession media, string line = "这里是正在唱的这一句") => new(media, _ => { }, _ => { }) { Lyrics = Sample.Words(line) };
+var paused = song with { IsPlaying = false };
+Desk("9j-播放器-歌词", w => w.Open(Singing(paused)));
+Desk("9k-播放器-歌词-歌名长", w => w.Open(Singing(paused with { Title = "一个名字特别长的歌（现场版）" })));
+Desk("9l-播放器-歌词-句子长", w => w.Open(Singing(paused, "这一句特别特别长长到一行怎么也写不下只好分成两行来写完它")));
+Desk("9m-播放器-歌词-歌名歌词都长", w => w.Open(Singing(paused with { Title = "把这首特别长的歌名从头到尾一个字一个字地念一遍给你听 (2004 北京演唱会)", Artist = "好几位歌手 / 另一位歌手 / 还有一位" }, "这一句特别特别长长到一行怎么也写不下只好分成两行")));
+
+if (only is not null) return;
 
 // 停稳时窗口只跟黑块一样大。
 var exact = new NotchWindow(new Nowhere(default));
@@ -239,6 +250,7 @@ Check("收回药丸接着画", quiet.IsTicking && quiet.IsVisible);
 
 void Desk(string name, Action<NotchWindow> act, int after = 900)
 {
+    if (IsSkipped(name)) return;
     var window = new NotchWindow(new Nowhere(default));
     act(window);
     Run(after);
@@ -251,6 +263,7 @@ void Desk(string name, Action<NotchWindow> act, int after = 900)
 /// 放进真的窗口里画。
 void Card(string name, Control page, Action<Window>? act = null, int after = 900)
 {
+    if (IsSkipped(name)) return;
     var window = new NotchWindow(new Nowhere(default));
     window.Open(page);
     Run(500);
@@ -278,6 +291,7 @@ static void Run(int milliseconds)
 void List(string name, Event[] events, Action<Window, TodayPage>? act = null, int after = 700,
     Action<TodayPage, Agenda>? check = null)
 {
+    if (IsSkipped(name)) return;
     var agenda = Sample.Agenda(Path.Combine(folder, "数据-" + name), events);
     TodayPage page = null!;
     page = new TodayPage(agenda, () => Sample.Now, (e, at) =>

@@ -299,6 +299,7 @@ public sealed class SettingsWindow : Window
         if (state.StartsWithSystem is { } starts) yield return Option("开机自动打开", starts, () => Startup?.Invoke(!starts));
         if (!state.HasNotch)
             yield return Option("播放时露出药丸", s.ShowsPlaying, () => Change?.Invoke(s with { ShowsPlaying = !s.ShowsPlaying }));
+        yield return Option("显示歌词（上网查）", s.ShowsLyrics, () => Change?.Invoke(s with { ShowsLyrics = !s.ShowsLyrics }));
         if (!state.HasNotch)
             yield return Option("平常露一小块", s.Rest == RestMode.Visible,
                 () => Change?.Invoke(s with { Rest = s.Rest == RestMode.Visible ? RestMode.Hidden : RestMode.Visible }));

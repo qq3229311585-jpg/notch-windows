@@ -22,7 +22,7 @@ public static class Program
 #if TRIAL
         Log.IsDetailed = true;
 #endif
-        Console.Error.WriteLine($"打开了，v0.6{(Log.IsDetailed ? " 测试版" : "")}，Windows {Environment.OSVersion.Version}");
+        Console.Error.WriteLine($"打开了，v0.7{(Log.IsDetailed ? " 测试版" : "")}，Windows {Environment.OSVersion.Version}");
 #endif
         AppBuilder.Configure<NotchApp>()
             .UsePlatformDetect()
@@ -68,6 +68,11 @@ public sealed class NotchApp : Application
 #endif
     private CalendarSync calendars = null!;
     private bool isLapsed;
+    private readonly LyricFinder finder = new(Path.Combine(Store.Folder, "lyrics"), Hanzi.Simplify, Hanzi.Traditional);
+    /// 正在放的这首的歌词，和它是哪首。
+    private IReadOnlyList<LyricLine> lyrics = [];
+    private (string, string)? sung;
+    private CancellationTokenSource looking = new();
     // 每次说话都重新读，填好密钥不用重开。
     private Cloud? cloud;
     private Microphone microphone = null!;
@@ -124,6 +129,7 @@ public sealed class NotchApp : Application
         watcher.Changed += now => Dispatcher.UIThread.Post(() =>
         {
             media = now;
+            _ = SingAsync();
             if (!isPeeking) return;
             if (player is not null) player.Media = now;
         });
@@ -132,7 +138,7 @@ public sealed class NotchApp : Application
         var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         clock.Tick += (_, _) => Beat();
         clock.Start();
-        life.Exit += (_, _) => { watcher.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
+        life.Exit += (_, _) => { watcher.Dispose(); finder.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
         if (life.Args?.Contains("--demo") == true) Demo();
         // 等窗口都备好再连，第一轮就能报出密码失效。
         Dispatcher.UIThread.Post(() => _ = calendars.RunAsync());
@@ -236,7 +242,7 @@ public sealed class NotchApp : Application
         if (media is not null && pill.HasPlayer(DateTimeOffset.Now))
         {
             list = null;
-            player = new PlayerPage(media, Send, to => _ = watcher.SeekAsync(to));
+            player = new PlayerPage(media, Send, to => _ = watcher.SeekAsync(to)) { Lyrics = lyrics };
             player.ListWanted += ShowList;
             window.Open(player);
         }
@@ -250,6 +256,37 @@ public sealed class NotchApp : Application
         list = new TodayPage(agenda, () => DateTime.Now, Finish);
         list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
         window.Open(list);
+    }
+
+    /// 换歌了就去找歌词。找到之前、找不到，都跟没有歌词一样。
+    private async Task SingAsync(bool isForced = false)
+    {
+        var song = settings.ShowsLyrics && media is not null && LyricFinder.IsSong(media) ? (media.Title, media.Artist) : default((string, string)?);
+        // 放着东西的软件关了又开、暂停，都还是那一首，歌词留着。
+        if (!isForced && (song == sung || (media is null && settings.ShowsLyrics))) return;
+        sung = song;
+        looking.Cancel();
+        var stop = (looking = new()).Token;
+        Show([]);
+        if (song is not { } wanted) return;
+        try
+        {
+            // 连着切歌的时候不用每首都查；时长也常晚一步才报上来。
+            await Task.Delay(1200, stop);
+            for (var i = 0; i < 3 && media?.Duration == default(TimeSpan); i++) await Task.Delay(1000, stop);
+            if (media is null || (media.Title, media.Artist) != wanted || !LyricFinder.IsSong(media)) return;
+            var found = await finder.FindAsync(wanted.Item1, wanted.Item2, media.Duration, stop);
+            stop.ThrowIfCancellationRequested();
+            Log.Note(found is null ? "歌词：没连上" : found.Count == 0 ? "歌词：没有" : $"歌词：有 {found.Count} 句");
+            Show(found ?? []);
+        }
+        catch (OperationCanceledException) { }
+
+        void Show(IReadOnlyList<LyricLine> next)
+        {
+            lyrics = next;
+            if (isPeeking && player is not null) player.Lyrics = next;
+        }
     }
 
     private void Send(MediaCommand command) => _ = watcher.SendAsync(command);
@@ -580,6 +617,8 @@ public sealed class NotchApp : Application
     private void Change(Settings next)
     {
         settings = queue.Settings = next;
+        // 歌词刚打开、刚关掉，马上照着来。
+        _ = SingAsync(isForced: true);
         try { next.Save(Settings.DefaultPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"设置没存上：{e.Message}"); }
     }

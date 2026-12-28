@@ -33,6 +33,13 @@ static class Sample
         new("cloudmusic.exe", title, artist, isPlaying, TimeSpan.FromSeconds(83), TimeSpan.FromSeconds(245))
         { Cover = cover ? Cover(art) : null, CanSeek = true };
 
+    /// 编的，不是真歌词。
+    public static IReadOnlyList<LyricLine> Words(string now = "这里是正在唱的这一句") =>
+    [
+        new(TimeSpan.FromSeconds(60), "上一句已经唱过了"), new(TimeSpan.FromSeconds(80), now),
+        new(TimeSpan.FromSeconds(85), "下一句先在这里等着"), new(TimeSpan.FromSeconds(87), "再下一句也不长"), new(TimeSpan.FromSeconds(120), "最后一句"),
+    ];
+
     public static MediaSession Video(bool canSeek = true, int duration = 700, bool isPlaying = true) =>
         new("bilibili.exe", "一口气看完故宫六百年", "", isPlaying, TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(duration))
         { CanSeek = canSeek };
