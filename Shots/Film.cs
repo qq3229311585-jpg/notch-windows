@@ -369,9 +369,13 @@ static class Film
     }
 }
 
-sealed class Nowhere(Avalonia.Size notch) : IDesktop
+/// isFixed 是 Windows 上那样：窗口一直一样大，黑块外面鼠标穿过去。
+sealed class Nowhere(Avalonia.Size notch, bool isFixed = false) : IDesktop
 {
-    public (double X, double Y) Cursor => (-1, -1);
+    public (double X, double Y) Cursor { get; set; } = (-1, -1);
+    public bool Passes { get; private set; }
+    public bool CanPassClicks(Window window) => isFixed;
+    public void PassClicks(Window window, bool passes) => Passes = passes;
     public TimeSpan Idle => default;
     public bool IsFullscreen => false;
     public Avalonia.Size Notch => notch;

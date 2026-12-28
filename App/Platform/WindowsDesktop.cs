@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Microsoft.Win32;
+using Notch.Core;
 
 namespace Notch.Platform;
 
@@ -16,7 +17,22 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCursorPos(out POINT p);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetLastInputInfo(ref LASTINPUTINFO info);
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; public readonly Area Area => new(Left, Top, Right, Bottom); }
+    [StructLayout(LayoutKind.Sequential)] private struct MONITORINFO { public int Size; public RECT Screen, Work; public int Flags; }
+
     [LibraryImport("shell32")] private static partial int SHQueryUserNotificationState(out int state);
+    [LibraryImport("user32")] private static partial nint MonitorFromPoint(POINT p, uint flags);
+    [LibraryImport("user32", EntryPoint = "GetMonitorInfoW")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetMonitorInfo(nint monitor, ref MONITORINFO info);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool EnumWindows(delegate* unmanaged<nint, nint, int> each, nint data);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsWindowVisible(nint window);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(nint window);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsZoomed(nint window);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out RECT rect);
+    [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out uint process);
+    [LibraryImport("user32", EntryPoint = "GetClassNameW")] private static partial int GetClassName(nint window, char* name, int length);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
+    [LibraryImport("dwmapi")] private static partial int DwmGetWindowAttribute(nint window, int what, out int value, int size);
+    [LibraryImport("dwmapi")] private static partial int DwmSetWindowAttribute(nint window, int what, ref int value, int size);
     [LibraryImport("user32", EntryPoint = "SetWindowsHookExW")] private static partial nint SetWindowsHookEx(
         int id, delegate* unmanaged<int, nint, nint, nint> handler, nint module, uint thread);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool UnhookWindowsHookEx(nint hook);
@@ -78,8 +94,12 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public event Action? TalkEnded;
     public event Action? TalkCancelled;
 
-    public WindowsDesktop()
+    /// 固定大小的窗口万一在哪台电脑上显示不对，用 --old-window 打开就退回老办法。
+    private readonly bool isOld;
+
+    public WindowsDesktop(bool isOld)
     {
+        this.isOld = isOld;
         shared = this;
         hook = SetWindowsHookEx(13, &OnKey, GetModuleHandle(0), 0);
         if (hook == 0) Console.Error.WriteLine($"Ctrl+L 没登记上（{Marshal.GetLastSystemError()}）");
@@ -151,15 +171,107 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         }
     }
 
-    /// 2 全屏软件，3 全屏游戏，4 正在投影演示。
-    public bool IsFullscreen => SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+    private const int Style = -16, ExStyle = -20;
+    private const nint Caption = 0xC00000, NoActivate = 0x08000000, ToolWindow = 0x80, Layered = 0x80000, Transparent = 0x20, NoBitmap = 0x200000;
+
+    private long askedAt = long.MinValue;
+    private bool isFullscreen;
+    private string blocker = "";
+
+    /// 只看主屏幕。系统现成的那个问法不分屏幕，别的屏幕全屏放电影时，主屏幕上也会跟着不出来。
+    public bool IsFullscreen
+    {
+        get
+        {
+            // 要把开着的窗口都看一遍，不用每次都看。
+            if (Environment.TickCount64 - askedAt < 400) return isFullscreen;
+            askedAt = Environment.TickCount64;
+            var info = new MONITORINFO { Size = sizeof(MONITORINFO) };
+            if (!GetMonitorInfo(MonitorFromPoint(default, 1), ref info)) return isFullscreen = false;
+            seen.Clear();
+            EnumWindows(&OnWindow, 0);
+            var at = Fullscreen.Find(info.Screen.Area, info.Work.Area, [.. seen.Select(s => s.Pane)]);
+            var now = at < 0 ? "" : Name(seen[at].Window) + $" {seen[at].Pane}";
+            if (now != blocker)
+            {
+                _ = SHQueryUserNotificationState(out var state);
+                Log.Note(at < 0 ? $"主屏幕没有全屏（系统说 {state}）" : $"主屏幕被全屏占着：{now}（系统说 {state}）");
+            }
+            blocker = now;
+            return isFullscreen = at >= 0;
+        }
+    }
+
+    /// 从最上面的开始。
+    private static readonly List<(nint Window, Pane Pane)> seen = [];
+
+    /// 桌面、任务栏、开始菜单、输入法这些也有整个屏幕大，不算。
+    private static readonly HashSet<string> Shells = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow",
+        "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "ForegroundStaging", "EdgeUiInputTopWndClass"];
+
+    [UnmanagedCallersOnly]
+    private static int OnWindow(nint window, nint data)
+    {
+        const int cloaked = 14;
+        if (!IsWindowVisible(window) || IsIconic(window)) return 1;
+        // 显卡、录屏软件常盖着一层看不见的，鼠标能穿过去或者点了不理。
+        if ((GetWindowLongPtr(window, ExStyle) & (Transparent | NoActivate | ToolWindow)) != 0) return 1;
+        if (DwmGetWindowAttribute(window, cloaked, out var isCloaked, sizeof(int)) == 0 && isCloaked != 0) return 1;
+        _ = GetWindowThreadProcessId(window, out var process);
+        if (process == Environment.ProcessId || !GetWindowRect(window, out var rect) || Shells.Contains(Class(window))) return 1;
+        seen.Add((window, new(rect.Area, (GetWindowLongPtr(window, Style) & Caption) == Caption, IsZoomed(window))));
+        return 1;
+    }
+
+    private static string Class(nint window)
+    {
+        var name = stackalloc char[128];
+        return new string(name, 0, GetClassName(window, name, 128));
+    }
+
+    /// 是哪个软件的窗口。不记窗口标题，那里面可能有聊天和网页的内容。
+    private static string Name(nint window)
+    {
+        _ = GetWindowThreadProcessId(window, out var process);
+        try
+        {
+            using var owner = System.Diagnostics.Process.GetProcessById((int)process);
+            return $"{owner.ProcessName} [{Class(window)}]";
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return $"[{Class(window)}]"; }
+    }
 
     public void Prepare(Window window)
     {
         if (window.TryGetPlatformHandle() is not { } handle) return;
-        // 点它也不抢焦点，不出现在任务切换里。
-        const int style = -20, noActivate = 0x08000000, toolWindow = 0x80;
-        SetWindowLongPtr(handle.Handle, style, GetWindowLongPtr(handle.Handle, style) | noActivate | toolWindow);
+        // 出来、藏起来都不要系统自己的淡入淡出。
+        var isOff = 1;
+        _ = DwmSetWindowAttribute(handle.Handle, 3, ref isOff, sizeof(int));
+        PassClicks(window, false);
+    }
+
+    /// 画面直接交给系统合成的窗口才行，老办法画的加上这个样式会变成一块黑的。
+    public bool CanPassClicks(Window window) =>
+        !isOld && window.TryGetPlatformHandle() is { } handle && (GetWindowLongPtr(handle.Handle, ExStyle) & NoBitmap) != 0;
+
+    public void PassClicks(Window window, bool passes)
+    {
+        if (window.TryGetPlatformHandle() is not { } handle) return;
+        var was = GetWindowLongPtr(handle.Handle, ExStyle);
+        // 点它也不抢焦点，不出现在任务切换里。界面框架有时会把这些样式冲掉，所以每次都整个对一遍。
+        var next = was | NoActivate | ToolWindow;
+        if (!isOld && (was & NoBitmap) != 0) next = (next | Layered) & ~Transparent | (passes ? Transparent : 0);
+        if (next == was) return;
+        SetWindowLongPtr(handle.Handle, ExStyle, next);
+        // 刚加上 Layered 时要说一声不透明，不然整个窗口都不显示。
+        if ((next & Layered) != 0 && (was & Layered) == 0) SetLayeredWindowAttributes(handle.Handle, 0, 255, 2);
+    }
+
+    public string Describe(Window window)
+    {
+        if (window.TryGetPlatformHandle() is not { } handle) return "没有窗口";
+        GetWindowRect(handle.Handle, out var rect);
+        return $"系统看到的：{rect.Area}，显示 {IsWindowVisible(handle.Handle)}，样式 {GetWindowLongPtr(handle.Handle, ExStyle):X}";
     }
 
     public void Dispose()

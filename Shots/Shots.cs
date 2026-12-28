@@ -157,6 +157,65 @@ Fits("收回药丸", exact.Retract);
 Fits("提醒", () => exact.Open(new DuePage(package, now)));
 exact.Hide();
 
+// Windows 上窗口固定大小：动的时候窗口一点不挪，画出来跟会变大小的一模一样，黑块外面鼠标穿过去。
+{
+    var place = new Nowhere(default, isFixed: true);
+    var (still, loose) = (new NotchWindow(place), new NotchWindow(new Nowhere(default)));
+    var (isSteady, isSame, step) = (true, true, 0);
+    var home = default((PixelPoint, double, double)?);
+    void Both(Action<NotchWindow> act)
+    {
+        act(still);
+        act(loose);
+        for (var i = 0; i < 40; i++)
+        {
+            Run(40);
+            if (!still.IsVisible) continue;
+            home ??= (still.Position, still.Width, still.Height);
+            isSteady &= home == (still.Position, still.Width, still.Height);
+        }
+        using var a = Film.Desk(still);
+        using var b = Film.Desk(loose);
+        step++;
+        if (Bytes(a).AsSpan().SequenceEqual(Bytes(b))) return;
+        isSame = false;
+        File.WriteAllBytes(Path.Combine(folder, $"不一样-{step}-固定.png"), Bytes(a));
+        File.WriteAllBytes(Path.Combine(folder, $"不一样-{step}-变大小.png"), Bytes(b));
+    }
+    static byte[] Bytes(RenderTargetBitmap image)
+    {
+        var stream = new MemoryStream();
+        image.Save(stream, new PngBitmapEncoderOptions());
+        return stream.ToArray();
+    }
+    Both(w => w.Pill = new(PillState.Empty));
+    var middle = still.Screens.Primary!.Bounds.Center.X;
+    place.Cursor = (middle, 5);
+    Run(200);
+    var isTaken = !place.Passes;
+    place.Cursor = (middle + 200, 5);
+    Run(200);
+    Check("黑块上接得住鼠标，旁边穿过去", isTaken && place.Passes);
+    Both(w =>
+    {
+        var held = new DuePage(package, now);
+        // 倒计时的线两边走得不会一样快，停住再比。
+        held.Fuse.IsHeld = true;
+        w.Open(held);
+    });
+    place.Cursor = (middle + 150, 60);
+    Run(200);
+    Check("长大以后旁边也接得住", !place.Passes);
+    Both(w => w.Retract());
+    Check("缩回去以后又穿过去", place.Passes);
+    Both(w => w.Open(Pages.Message("没听清", "再说一次")));
+    Both(w => { w.Pill = new(PillState.Hidden); w.Retract(); });
+    Check("固定大小时收走会藏起来", !still.IsVisible);
+    Check("固定大小时窗口一点不挪", isSteady);
+    Check("固定大小时画得一模一样", isSame);
+    loose.Hide();
+}
+
 // 藏起来、暂停以后不能再按时重画。
 var quiet = new NotchWindow(new Nowhere(default));
 quiet.Pill = new(PillState.Playing, song);

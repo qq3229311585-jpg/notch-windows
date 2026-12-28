@@ -1,0 +1,16 @@
+
+这是测试版
+它会把窗口怎么动、有没有卡、主屏幕是不是全屏都记下来，不记你说的话、日程和歌名。
+看到闪了、晃了、该出来没出来，马上右键小图标 →「刚才不对劲」，日志里就记住了那一刻。
+
+万一屏幕顶上出现一大块黑的、去不掉：右键小图标退出，再在这个文件夹里打开 PowerShell，输入
+  .\Notch.exe --old-window
+
+取日志（在这个文件夹里打开 PowerShell。软件不用关）
+  Start-Process .\Notch.exe -ArgumentList '--log --last 5' -Wait
+  Get-Content "$env:APPDATA\Notch\log-out.txt" -Encoding UTF8
+把 --last 5 换成下面这些，可以一起用：
+  --last 5                       最近 5 分钟
+  --from 22:10 --to 22:15        这几分钟里的
+  --find 全屏                    只要带这两个字的
+  --marks                        只要点过「刚才不对劲」前后那一会儿的

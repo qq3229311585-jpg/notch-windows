@@ -43,6 +43,19 @@ public sealed class NotchWindow : Window
     /// 开着的是小小一条，不是大卡片。
     private bool isSmall;
 
+    /// 窗口固定这么大时，装得下最宽的页面和十几件事。
+    private static readonly Size Canvas = new(680, 800);
+    /// 窗口一直一样大，只有黑块在变，别的地方鼠标穿过去。
+    private readonly bool isFixed;
+    /// 鼠标进没进黑块，要一直看着。系统不会告诉穿得过去的窗口。
+    private readonly DispatcherTimer feeler = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private bool isPassing;
+
+    // 写日志用：这一次动了几帧、最慢的一帧等了多久。
+    private readonly System.Diagnostics.Stopwatch moving = new();
+    private double lastFrame, slowest;
+    private int frames;
+
     public bool IsOpen { get; private set; }
     /// 正在听或者正在查。
     public bool IsBusy => host.Child is Voice;
@@ -102,14 +115,23 @@ public sealed class NotchWindow : Window
         shape.Stepped += Step;
         shape.Rested += Rested;
         Content = all;
+        isFixed = notch.Height == 0 && desktop.CanPassClicks(this);
+        if (isFixed) (Width, Height) = (Canvas.Width, Canvas.Height);
+        Log.Note($"窗口{(isFixed ? "固定大小" : "跟着黑块变大小")}，屏幕 {string.Join("；", Screens.All.Select(s => $"{s.Bounds} 缩放 {s.Scaling}{(s.IsPrimary ? " 主屏幕" : "")}"))}");
+        feeler.Tick += (_, _) => Feel();
+        PointerMoved += (_, _) => Feel();
+        // 接上、拔掉屏幕，改了分辨率。
+        Screens.Changed += (_, _) => { Log.Note("屏幕变了"); Place(); };
+        ScalingChanged += (_, _) => { Log.Note($"缩放变成 {RenderScaling}"); Place(); };
         PointerWheelChanged += (_, e) =>
         {
             e.Handled = true;
+            if (isFixed && !IsOver(desktop.Cursor)) return;
             // 用系统记的时间：软件卡一下时几下会一起到，照收到的时间算会认错。
             Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp), desktop.Touch);
         };
         // 按下时还是药丸才算点药丸，免得点掉卡片的那一下接着又打开。
-        PointerPressed += (_, _) => isPressed = HasPill;
+        PointerPressed += (_, _) => isPressed = HasPill && (!isFixed || IsOver(desktop.Cursor));
         PointerReleased += (_, _) => { if (isPressed && HasPill) PillOpened?.Invoke(); isPressed = false; };
         desktop.TouchEnded += () => (host.Child as ITurnable)?.Release();
         SizeChanged += (_, _) => Place();
@@ -135,6 +157,7 @@ public sealed class NotchWindow : Window
     /// 窗口只跟黑块一样大，不能有看不见的地方挡住别的软件。
     private void Fit()
     {
+        if (isFixed) { Trim(); return; }
         var room = shape.Room;
         // 贴着真刘海时照旧一样宽，两边给往外撇的角留地方。高缩到 0 时窗口也得留 1。
         Width = notch.Height > 0 ? Math.Max(OpenWidth + 48, room.Width + 40) : Math.Max(1, room.Width);
@@ -145,6 +168,7 @@ public sealed class NotchWindow : Window
 
     private void Step()
     {
+        Count();
         // 里面的东西按自己该有的大小摆，黑块变高变矮只是裁掉它；只有小块变宽变窄时两头跟着走。
         var size = face.Wanted;
         face.Width = isFollowing ? shape.Now.Width : size.Width;
@@ -158,8 +182,40 @@ public sealed class NotchWindow : Window
     /// 黑块还没长到的地方，里面的东西不露出来。
     private void Trim() => stage.Clip = shape.Outline(double.IsNaN(Width) ? OpenWidth : Width);
 
+    /// 每动一帧记一下，卡没卡看日志就知道。
+    private void Count()
+    {
+        if (!Log.IsDetailed) return;
+        if (!moving.IsRunning) { moving.Restart(); (lastFrame, slowest, frames) = (0, 0, 0); return; }
+        var now = moving.Elapsed.TotalMilliseconds;
+        slowest = Math.Max(slowest, now - lastFrame);
+        (lastFrame, frames) = (now, frames + 1);
+    }
+
+    /// 鼠标在不在黑块上。只看现在露出来的，不看要长成多大。
+    private bool IsOver((double X, double Y) cursor)
+    {
+        if (Screens.Primary is not { } screen) return false;
+        var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
+        var y = cursor.Y - screen.Bounds.Y - desktop.Top;
+        return y >= -desktop.Top && y <= shape.Now.Height * scale
+            && Math.Abs(cursor.X - (screen.Bounds.X + ScreenWidth(screen) / 2.0)) <= shape.Now.Width / 2 * scale;
+    }
+
+    private void Feel()
+    {
+        if (!isFixed || !IsVisible) return;
+        var passes = !IsDragging && !IsOver(desktop.Cursor);
+        if (passes != isPassing) Log.Note(passes ? "鼠标出了黑块" : "鼠标进了黑块");
+        isPassing = passes;
+        // 界面框架可能把样式冲掉，没变也对一遍。
+        desktop.PassClicks(this, passes);
+    }
+
     private void Rested()
     {
+        Log.Note($"停稳了：黑块 {shape.Target}，{moving.Elapsed.TotalSeconds:0.00} 秒 {frames} 帧，最慢一帧 {slowest:0} 毫秒；{desktop.Describe(this)}");
+        moving.Reset();
         if (isLeaving || (!IsOpen && notch.Height > 0)) Gone();
     }
 
@@ -207,6 +263,7 @@ public sealed class NotchWindow : Window
         set
         {
             if (value == rest) return;
+            if (value.State != rest.State) Log.Note($"歇着的样子：{rest.State} → {value.State}{(IsOpen ? "（正开着页面，先记下）" : "")}");
             rest = value;
             if (!IsOpen) Settle();
         }
@@ -232,6 +289,7 @@ public sealed class NotchWindow : Window
         if (old != page && before is null && isThere && !isReturning) Ghost(page is DonePage ? Fade + TimeSpan.FromMilliseconds(20) : Fade);
         host.Child = page;
         var (size, radius) = Measured(page);
+        Log.Note($"打开 {page.GetType().Name}，要 {size}，现在 {shape.Now}，{(isThere ? isLeaving ? "正在收走" : "已经露着" : "从没有开始")}");
         // 这两层跟着当前页面一样宽。
         handover.Width = flight.Width = page is IWide ? host.Width : OpenWidth;
         var top = host.Padding.Top;
@@ -384,6 +442,7 @@ public sealed class NotchWindow : Window
     public void Retract()
     {
         if (!IsOpen) return;
+        Log.Note($"收起 {host.Child?.GetType().Name}，收完是 {rest.State}");
         var art = CoverNow();
         var start = art is null ? null : flight.Where(art);
         IsOpen = false;
@@ -483,15 +542,20 @@ public sealed class NotchWindow : Window
         handover.Stop();
         flight.Land();
         HideFace();
+        feeler.Stop();
         Hide();
+        Log.Note("藏起窗口");
     }
 
     private void Reveal()
     {
-        if (!IsVisible) Show();
+        // 先挪到位再露出来，不然会在别处闪一下。
+        Place();
+        if (!IsVisible) { Show(); Log.Note($"露出窗口；{desktop.Describe(this)}"); }
         if (!isPrepared) desktop.Prepare(this);
         isPrepared = true;
         Place();
+        if (isFixed) { feeler.Start(); Feel(); }
     }
 
     /// 主屏幕最上面正中间。
@@ -500,7 +564,8 @@ public sealed class NotchWindow : Window
         if (Screens.Primary is not { } screen) return;
         var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
         var top = desktop.Top;
-        Position = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - (int)(Width * scale)) / 2, screen.Bounds.Y + (int)(top * scale));
+        var to = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - (int)(Width * scale)) / 2, screen.Bounds.Y + (int)(top * scale));
+        if (Position != to) Position = to;
     }
 
     private static int ScreenWidth(Avalonia.Platform.Screen screen) => screen.Bounds.Width;

@@ -35,4 +35,10 @@ public interface IDesktop : IDisposable
     event Action? TalkCancelled;
     /// 盖在最上面，又不抢正在打字的窗口。
     void Prepare(Window window);
+    /// 能不能让鼠标穿过窗口。能的话窗口一直一样大，只有里面的黑块在变：
+    /// Windows 上改窗口的大小和位置是两步，居中的东西会歪一下、闪一下。
+    bool CanPassClicks(Window window) => false;
+    void PassClicks(Window window, bool passes) { }
+    /// 系统眼里这个窗口现在什么样，写进日志。
+    string Describe(Window window) => "";
 }

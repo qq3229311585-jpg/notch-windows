@@ -14,10 +14,15 @@ public static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // 取日志不用开软件，已经开着的也不打扰。
+        if (args is ["--log", .. var asked]) { Console.WriteLine(Log.Extract(asked)); return; }
 #if WINDOWS
         if (!WindowsOnce.Claim()) return;
         Log.Start(Log.File);
-        Console.Error.WriteLine($"打开了，{Environment.OSVersion.Version}");
+#if TRIAL
+        Log.IsDetailed = true;
+#endif
+        Console.Error.WriteLine($"打开了，v0.5{(Log.IsDetailed ? " 测试版" : "")}，Windows {Environment.OSVersion.Version}");
 #endif
         AppBuilder.Configure<NotchApp>()
             .UsePlatformDetect()
@@ -70,6 +75,10 @@ public sealed class NotchApp : Application
     /// 刚反问过，下一句就是回答。
     private Plan? asked;
     private DateTime lastSync, talkedAt;
+    // 写日志用。
+    private DateTime lastBeat, lastState;
+    private bool wasRefused;
+    private string? wasPlaying;
     private readonly List<Reminder> demos = [];
 
     public override void OnFrameworkInitializationCompleted()
@@ -78,7 +87,7 @@ public sealed class NotchApp : Application
         settings = Settings.Load(Settings.DefaultPath);
         queue = new ReminderQueue(settings);
 #if WINDOWS
-        desktop = new WindowsDesktop();
+        desktop = new WindowsDesktop(isOld: life.Args?.Contains("--old-window") == true);
 #else
         // 平时就是 Windows 上的样子；--notch 贴着真刘海。
         var mac = new MacDesktop(likeMac: life.Args?.Contains("--notch") == true);
@@ -163,6 +172,7 @@ public sealed class NotchApp : Application
     {
         UpdatePill();
         var isPointed = window.IsPointed(desktop.Cursor) || window.IsDragging;
+        if (Log.IsDetailed) Watch(isPointed);
         // 提醒收走、上滑收起以后，鼠标还停在那不能接着弹一个出来。
         if (wasOpen && !window.IsOpen) hover.Block();
         wasOpen = window.IsOpen;
@@ -182,15 +192,34 @@ public sealed class NotchApp : Application
         if (!window.IsOpen && leaving is null)
         {
             // 停一下才下来，路过不算。
-            if (hover.ShouldOpen(isPointed, window.HasPill, DateTimeOffset.Now) && !around.IsFullscreen) { isPeeking = true; Peek(); }
+            if (hover.ShouldOpen(isPointed, window.HasPill, DateTimeOffset.Now) && !around.IsFullscreen) { Log.Note($"鼠标停够了，打开；鼠标 {desktop.Cursor}"); isPeeking = true; Peek(); }
         }
         else if (isPeeking && hover.ShouldClose(isPointed, DateTimeOffset.Now))
         {
             isPeeking = false;
+            Log.Note($"鼠标离开了，收起；鼠标 {desktop.Cursor}");
             window.Retract();
             // 自己离开才收的，正缩着鼠标回来就接着长。
             wasOpen = false;
         }
+    }
+
+    /// 测试版记下现在什么样，出了毛病好查。不记歌名和日程。
+    private void Watch(bool isPointed)
+    {
+        var now = DateTime.UtcNow;
+        if (lastBeat != default && now - lastBeat > TimeSpan.FromMilliseconds(500)) Log.Note($"卡了 {(now - lastBeat).TotalMilliseconds:0} 毫秒");
+        lastBeat = now;
+        var playing = media is null ? "没在放" : $"{media.App} {(media.IsPlaying ? "在放" : "停着")}";
+        if (playing != wasPlaying) Log.Note($"播放：{wasPlaying = playing}");
+        // 鼠标顶到了，却因为全屏不打开。
+        var isRefused = isPointed && !window.IsOpen && desktop.IsFullscreen;
+        if (isRefused && !wasRefused) Log.Note("鼠标顶到了，但主屏幕全屏着，不打开");
+        wasRefused = isRefused;
+        if (now - lastState < TimeSpan.FromSeconds(30)) return;
+        lastState = now;
+        Log.Note($"现状：平常{(settings.Rest == RestMode.Visible ? "露一小块" : "藏着")}，播放时{(settings.ShowsPlaying ? "露" : "不露")}，全屏 {desktop.IsFullscreen}，" +
+            $"窗口{(window.IsVisible ? "露着" : "藏着")}，页面{(window.IsOpen ? "开着" : "没开")}，黑块 {window.Black}，鼠标 {desktop.Cursor}{(isPointed ? " 顶到了" : "")}；{desktop.Describe(window)}");
     }
 
     private void Sync()
@@ -568,6 +597,10 @@ public sealed class NotchApp : Application
             Item("设置", OpenSettings),
             Item("弹一条假的看看", Demo),
             new NativeMenuItem($"按住 {desktop.TalkKey} 说话") { IsEnabled = false },
+#if TRIAL
+            Item("刚才不对劲", () => Log.Note(LogQuery.Mark)),
+            Item("打开日志", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{Log.File}\""))),
+#endif
             new NativeMenuItemSeparator(),
             Item("退出", () => life.Shutdown()),
         };
