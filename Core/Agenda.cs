@@ -216,7 +216,7 @@ public sealed class Agenda
             var note = string.Join("\n", new[] { e.Location, e.Note }.Where(s => !string.IsNullOrWhiteSpace(s)));
             Reminder At(string id, int before) => new(id, e.Title, start.AddMinutes(-before), note.Length > 0 ? note : null)
             {
-                Start = start, Kind = e.Kind,
+                Start = start, Kind = e.Kind, Calendar = e.Calendar,
             };
             if (e.Kind == Kind.Todo) { yield return At(e.Id, e.RemindBefore); continue; }
             // 日程到点弹；要动身的、说了提前的，前面再弹一次。

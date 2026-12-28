@@ -62,16 +62,16 @@ var done = Due();
 Card("6-提醒-勾掉", done, _ => done.Complete());
 
 List("7a-清单", Sample.Full);
-List("7b-清单-鼠标停在一行", Sample.Full, (window, page) => window.MouseMove(Row(window, page, "下楼吃饭", 180)));
+List("7b-清单-鼠标停在一行", Sample.Full, (window, page) => window.MouseMove(Row(window, page, "下楼吃饭", 400)));
 List("7c-清单-勾掉一件", Sample.Full, (window, page) =>
 {
-    var at = Row(window, page, "下楼吃饭", 110);
+    var at = Row(window, page, "下楼吃饭", 329);
     window.MouseDown(at, MouseButton.Left);
     window.MouseUp(at, MouseButton.Left);
 }, after: 500);
 List("7c2-清单-收走以后", Sample.Full, (window, page) =>
 {
-    var at = Row(window, page, "下楼吃饭", 110);
+    var at = Row(window, page, "下楼吃饭", 329);
     window.MouseDown(at, MouseButton.Left);
     window.MouseUp(at, MouseButton.Left);
 }, after: 1600);
@@ -79,15 +79,10 @@ List("7d-清单-超过6件", Sample.Many);
 List("7e-清单-没事", []);
 List("7f-清单-明天", Sample.Full, (_, page) => page.Turn(0.84, default, default));
 List("7g-清单-别的天没事", Sample.Full, (_, page) => page.Jump(3));
-List("7h-清单-音乐", Sample.Full, media: new MediaSession("cloudmusic.exe", "晴天", "周杰伦", true,
-    TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(269)) { Cover = Sample.Song().Cover });
-List("7i-清单-视频", [], media: new MediaSession("bilibili.exe", "【4K】一口气看完故宫建成的六百年历史全纪录", "", false,
-    TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(700)));
-
 // 点得对不对：撤销、点数字、点日子的点。
 List("检查-撤销", Sample.Full, (window, page) =>
 {
-    var at = Row(window, page, "下楼吃饭", 110);
+    var at = Row(window, page, "下楼吃饭", 329);
     Click(window, at);
     Run(300);
     Click(window, at);
@@ -99,31 +94,30 @@ clicked.Snoozed += chosen.Add;
 Card("检查-点数字", clicked, window =>
 {
     clicked.Turn(0.2, default, default);
-    Run(600);
+    // 停太久就算松手，刻度会收回去。
+    Run(200);
     var line = clicked.GetVisualDescendants().OfType<Ruler>().First();
     // 四格里的第三格是 10 分钟。
-    Click(window, line.TranslatePoint(new(line.Bounds.Width * 0.57, 18), window)!.Value);
+    Click(window, line.TranslatePoint(new(line.Bounds.Width * 0.64, 18), window)!.Value);
 });
 Check("点数字", chosen.SequenceEqual([10]) && clicked.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "10 分钟后"));
-List("检查-点日子", Sample.Full, (window, _) => Click(window, new(323, 34)),
-    check: (page, _) => Check("点日子", page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "周五")));
+List("检查-点日子", Sample.Full, (window, _) => Click(window, new(22 + 38 * 5.5, 104)),
+    check: (page, _) => Check("点日子", page.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "12月30日")));
 
 // 下面这些用真的窗口画：浮着的药丸和播放器。
 var song = Sample.Song();
-Desk("8a-药丸-音乐", w => w.Pill = new(PillState.Playing, false, song));
-Desk("8b-药丸-视频", w => w.Pill = new(PillState.Playing, false, Sample.Video()));
-Desk("8c-药丸-视频没时长", w => w.Pill = new(PillState.Playing, false, Sample.Video(duration: 0)));
-Desk("8d-药丸-没封面", w => w.Pill = new(PillState.Playing, false, Sample.Song(cover: false)));
-Desk("8e-药丸-暂停", w => w.Pill = new(PillState.Paused, false, song with { IsPlaying = false }));
-Desk("8e2-药丸-视频暂停", w => w.Pill = new(PillState.Paused, false, Sample.Video(isPlaying: false)));
-Desk("8f-药丸-露歌名", w => w.Pill = new(PillState.Playing, true, song));
-Desk("8g-药丸-歌名很长", w => w.Pill = new(PillState.Playing, true, Sample.Song("把这首特别长的歌名从头到尾念一遍给你听 (Live 版)")));
-Desk("8h-药丸-视频露名字", w => w.Pill = new(PillState.Playing, true, Sample.Video()));
+Desk("8a-药丸-音乐", w => w.Pill = new(PillState.Playing, song));
+Desk("8b-药丸-视频", w => w.Pill = new(PillState.Playing, Sample.Video()));
+Desk("8c-药丸-视频没时长", w => w.Pill = new(PillState.Playing, Sample.Video(duration: 0)));
+Desk("8d-药丸-没封面", w => w.Pill = new(PillState.Playing, Sample.Song(cover: false)));
+Desk("8e-药丸-暂停", w => w.Pill = new(PillState.Paused, song with { IsPlaying = false }));
+Desk("8e2-药丸-视频暂停", w => w.Pill = new(PillState.Paused, Sample.Video(isPlaying: false)));
 Desk("8i-药丸-空", w => w.Pill = new(PillState.Empty));
 
-var full = Sample.Agenda(Path.Combine(folder, "数据-播放器"), Sample.Full);
-var nothing = Sample.Agenda(Path.Combine(folder, "数据-播放器-没事"), []);
-PlayerPage Playing(MediaSession media, Agenda? agenda = null) => new(agenda ?? full, () => Sample.Now, media, (_, _) => () => { }, _ => { }, _ => { });
+Desk("8f-药丸-深色封面", w => w.Pill = new(PillState.Playing, Sample.Song(art: Sample.Art.Night)));
+Desk("8g-药丸-黑白封面", w => w.Pill = new(PillState.Playing, Sample.Song(art: Sample.Art.Mono)));
+
+PlayerPage Playing(MediaSession media) => new(media, _ => { }, _ => { });
 Desk("9a-播放器-音乐", w => w.Open(Playing(song)));
 Desk("9b-播放器-视频", w => w.Open(Playing(Sample.Video())));
 Desk("9c-播放器-不能跳", w => w.Open(Playing(Sample.Video(canSeek: false))));
@@ -132,7 +126,7 @@ Desk("9d-播放器-拖进度", w =>
     var page = Playing(song);
     w.Open(page);
     Run(700);
-    var line = page.Children[1];
+    var line = page.GetVisualDescendants().OfType<Control>().First(c => c.GetType().Name == "Scrubber");
     var from = line.TranslatePoint(new(80, 8), w)!.Value;
     w.MouseMove(from);
     w.MouseDown(from, MouseButton.Left);
@@ -141,7 +135,9 @@ Desk("9d-播放器-拖进度", w =>
 });
 Desk("9e-播放器-没时长", w => w.Open(Playing(Sample.Video(canSeek: false, duration: 0))));
 Desk("9f-播放器-没歌手没封面", w => w.Open(Playing(Sample.Song(artist: "", cover: false))));
-Desk("9g-播放器-没别的事", w => w.Open(Playing(song, nothing)));
+Desk("9g-播放器-歌名很长", w => w.Open(Playing(Sample.Song("把这首特别长的歌名从头到尾一个字一个字地念一遍给你听 (2004 北京演唱会 Live 版)"))));
+Desk("9h-播放器-深色封面", w => w.Open(Playing(Sample.Song("夜曲", art: Sample.Art.Night))));
+Desk("9i-播放器-黑白封面", w => w.Open(Playing(Sample.Song(art: Sample.Art.Mono))));
 
 // 停稳时窗口只跟黑块一样大。
 var exact = new NotchWindow(new Nowhere(default));
@@ -153,26 +149,27 @@ void Fits(string name, Action act)
     Check($"停稳时窗口正好-{name}", seen == black);
     if (seen != black) Console.WriteLine($"  窗口 {seen}，黑块 {black}");
 }
-Fits("药丸", () => exact.Pill = new(PillState.Playing, false, song));
-Fits("露歌名", () => exact.Pill = new(PillState.Playing, true, song));
-Fits("播放器", () => exact.Open(new PlayerPage(Sample.Agenda(Path.Combine(folder, "数据-正好"), Sample.Full), () => Sample.Now, song, (_, _) => () => { }, _ => { }, _ => { })));
+Fits("药丸", () => exact.Pill = new(PillState.Playing, song));
+Fits("空的小块", () => exact.Pill = new(PillState.Empty));
+Fits("变回放歌", () => exact.Pill = new(PillState.Playing, song));
+Fits("播放器", () => exact.Open(Playing(song)));
 Fits("收回药丸", exact.Retract);
 Fits("提醒", () => exact.Open(new DuePage(package, now)));
 exact.Hide();
 
 // 藏起来、暂停以后不能再按时重画。
 var quiet = new NotchWindow(new Nowhere(default));
-quiet.Pill = new(PillState.Playing, false, song);
+quiet.Pill = new(PillState.Playing, song);
 Run(700);
 Check("在放时在画", quiet.IsTicking);
-quiet.Pill = new(PillState.Paused, false, song with { IsPlaying = false });
+quiet.Pill = new(PillState.Paused, song with { IsPlaying = false });
 Run(700);
 Check("暂停后不画", !quiet.IsTicking);
-quiet.Pill = new(PillState.Playing, false, song);
+quiet.Pill = new(PillState.Playing, song);
 quiet.Pill = new(PillState.Hidden);
 Run(700);
 Check("藏起后不画", !quiet.IsTicking && !quiet.IsVisible);
-quiet.Pill = new(PillState.Playing, false, song);
+quiet.Pill = new(PillState.Playing, song);
 Run(700);
 quiet.Open(Pages.Message("取快递"));
 Run(700);
@@ -219,18 +216,18 @@ static void Run(int milliseconds)
     for (var i = 0; i < milliseconds / 40; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
 }
 
-void List(string name, Event[] events, Action<Window, TodayPage>? act = null, MediaSession? media = null, int after = 700,
+void List(string name, Event[] events, Action<Window, TodayPage>? act = null, int after = 700,
     Action<TodayPage, Agenda>? check = null)
 {
     var agenda = Sample.Agenda(Path.Combine(folder, "数据-" + name), events);
     TodayPage page = null!;
-    page = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (e, at) =>
+    page = new TodayPage(agenda, () => Sample.Now, (e, at) =>
     {
         var before = agenda.Set([new(e.Id, e.Finish(at > Sample.Now ? at : Sample.Now))]);
         page.Update();
         return () => { agenda.Set(before); page.Update(); };
-    }, _ => { }) { Media = media };
-    Shoot(name, page, act is null ? null : window => act(window, page), after);
+    });
+    Card(name, page, act is null ? null : window => act(window, page), after);
     check?.Invoke(page, agenda);
 }
 
@@ -239,26 +236,4 @@ static Point Row(Window window, Control page, string title, double x)
 {
     var name = page.GetVisualDescendants().OfType<StrikeText>().First(t => t.Title == title);
     return new(x, name.TranslatePoint(new(0, name.Bounds.Height / 2), window)!.Value.Y);
-}
-
-void Shoot(string name, Control page, Action<Window>? act = null, int after = 700)
-{
-    var window = new Window
-    {
-        Width = 404, Height = 440, Background = new SolidColorBrush(Color.FromRgb(120, 150, 180)),
-        FontFamily = new FontFamily("PingFang SC"),
-        Content = new Border
-        {
-            Width = NotchWindow.OpenWidth, Background = Brushes.Black, CornerRadius = new CornerRadius(26),
-            Padding = new Thickness(NotchWindow.Side, 20), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top, Child = page,
-        },
-    };
-    window.Show();
-    Run(200);
-    act?.Invoke(window);
-    Run(after);
-    using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("没画出来");
-    using var file = File.Create(Path.Combine(folder, name + ".png"));
-    frame.Save(file, new PngBitmapEncoderOptions());
-    window.Close();
 }

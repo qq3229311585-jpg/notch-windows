@@ -5,87 +5,111 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Transformation;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Notch.Core;
 
 namespace Notch;
 
-/// 鼠标停在刘海上出来的清单：一天一页，左右滑换天。
-public sealed class TodayPage : StackPanel, ITurnable, IHasCover
+/// 鼠标停在顶上出来的日程：左边一排日子，右边是那天的事，左右滑换天。
+public sealed class TodayPage : Panel, ITurnable, IWide
 {
     private const int Days = 7, Plenty = 6;
-    private const double Bleed = EventRows.Bleed, NameLeft = EventRows.NameLeft;
-    private static readonly IBrush Quiet = new SolidColorBrush(Color.FromArgb(64, 255, 255, 255));
+    /// 一排露出 7 天，看着的那天一直在中间的白圆里。
+    private const int Around = 3;
+    private const double DayWidth = 38, StripLeft = 22, Middle = 300, ListLeft = 322, Right = 26, ListTop = 26, Bleed = EventRows.Bleed;
+    private static readonly IBrush Rule = new SolidColorBrush(Color.FromRgb(38, 38, 40));
+    private static readonly IBrush Number = new SolidColorBrush(Color.FromRgb(214, 214, 218));
 
     private readonly Agenda agenda;
     private readonly Func<DateTime> clock;
-    private readonly string talkKey;
     private readonly EventRows lines;
-    private readonly Action<MediaCommand> send;
     private readonly Flip flip = new(Days);
+    private readonly TextBlock title = new()
+    {
+        FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Look.White, Margin = new Thickness(26, 20, 0, 0),
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+    };
+    private readonly Canvas strip = new() { Height = 56, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly (TextBlock Name, TextBlock Number)[] cells = new (TextBlock, TextBlock)[Days + Around * 2];
     /// body 自己在管高度的动画，左右偏放在它外面。
-    private readonly Panel mover = new();
+    private readonly Panel mover = new()
+    {
+        Margin = new Thickness(ListLeft - Bleed, ListTop, Right - Bleed, 28), VerticalAlignment = VerticalAlignment.Top,
+    };
+    private readonly Gliding body = new();
     private bool isPulled;
     /// 手停了以后，把拉偏的一点弹回去。
     private readonly DispatcherTimer loosen = new() { Interval = TimeSpan.FromMilliseconds(130) };
-    private readonly TextBlock title = Look.One("", 20, true);
-    private readonly Border[] dots = new Border[Days];
-    private readonly Gliding body = new();
-    private readonly Gliding music = new();
     private Control? current;
     private object[] shownRows = [];
     private readonly Dictionary<(string, DateTime), (EventEntry Entry, EventRows.Row Row)> rows = [];
-    public Border? Cover { get; private set; }
-    private MediaSession? media;
-    private byte[]? cover;
-    private Avalonia.Media.Imaging.Bitmap? picture;
-    private Arc? ring;
-    private object? shownMedia;
 
     /// 换了一天。
     public event Action<int>? Ticked;
 
+    public Size Card => new(640, 180);
+
     /// finish 勾掉一件，返回怎么撤销；没存上是 null。
-    public TodayPage(Agenda agenda, Func<DateTime> clock, string talkKey, Func<Event, DateTime, Action?> finish, Action<MediaCommand> send)
+    public TodayPage(Agenda agenda, Func<DateTime> clock, Func<Event, DateTime, Action?> finish)
     {
-        (this.agenda, this.clock, this.talkKey, this.send) = (agenda, clock, talkKey, send);
+        (this.agenda, this.clock) = (agenda, clock);
+        // 事多了往下长。
+        (Width, MinHeight, ClipToBounds) = (Card.Width, Card.Height, true);
         lines = new EventRows(clock, finish, gone =>
         {
             if (gone is { } key) rows!.Remove(key);
             Refresh(0);
         });
-        var week = new StackPanel
+        for (var i = 0; i < cells.Length; i++)
         {
-            Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            // 点的范围比点本身大，让回去，最后一个点才对得齐右边。
-            Margin = new Thickness(0, 0, -6, 0),
-        };
-        for (var i = 0; i < Days; i++)
-        {
-            var day = i;
-            dots[i] = new Border
+            var day = i - Around;
+            var name = Look.Text("", 13, color: Look.Dim);
+            var number = Look.Text("", 16, color: Number);
+            foreach (var (text, top, height) in new[] { (name, 0.0, 18.0), (number, 24, 28) })
             {
-                Width = 6, Height = 6, CornerRadius = new CornerRadius(3),
-                Transitions = [Look.Glide(Layoutable.WidthProperty, 220)],
-            };
-            var target = new Border { Width = 18, Height = 28, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = dots[i] };
-            target.PointerReleased += (_, e) => { e.Handled = true; flip.Jump(day); };
-            week.Children.Add(target);
+                text.HorizontalAlignment = HorizontalAlignment.Center;
+                var cell = new Panel { Width = DayWidth, Height = height, Children = { text } };
+                Canvas.SetLeft(cell, i * DayWidth);
+                Canvas.SetTop(cell, top);
+                strip.Children.Add(cell);
+            }
+            cells[i] = (name, number);
+            // 过去的日子只是摆着看。
+            if (day is < 0 or >= Days) continue;
+            var hit = new Border { Width = DayWidth, Height = 56, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
+            Canvas.SetLeft(hit, i * DayWidth);
+            hit.PointerReleased += (_, e) => { e.Handled = true; flip.Jump(day); };
+            strip.Children.Add(hit);
         }
-        Children.Add(new Panel { Height = 28, Children = { title, week } });
-        body.Margin = new Thickness(-Bleed, 10, -Bleed, 0);
+        strip.Width = cells.Length * DayWidth;
+        Children.Add(title);
+        Children.Add(new Panel
+        {
+            Width = DayWidth * (Around * 2 + 1), Height = 56, Margin = new Thickness(StripLeft, 66, 0, 0), ClipToBounds = true,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Children =
+            {
+                new Border
+                {
+                    Width = 28, Height = 28, CornerRadius = new CornerRadius(14), Background = Brushes.White,
+                    Margin = new Thickness(0, 24, 0, 0), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+                },
+                strip,
+            },
+        });
+        Children.Add(new Border { Width = 1, Background = Rule, Margin = new Thickness(Middle, 22, 0, 22), HorizontalAlignment = HorizontalAlignment.Left });
         mover.Children.Add(body);
-        mover.RenderTransform = Shift(0);
-        loosen.Tick += (_, _) => SpringBack();
         Children.Add(mover);
-        Children.Add(music);
+        Slide(0, isSmooth: false);
+        loosen.Tick += (_, _) => SpringBack();
         var viewed = 0;
         flip.Stepped += day =>
         {
             var direction = Math.Sign(day - viewed);
             viewed = day;
             Refresh(direction);
+            Slide(0, isSmooth: true);
             Ticked?.Invoke(day);
         };
         Refresh(0);
@@ -99,8 +123,7 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
         loosen.Stop();
         if (flip.Pull == 0) { SpringBack(); return true; }
         // 手指拉着就一直跟着，不自己回去。
-        mover.Transitions = null;
-        mover.RenderTransform = Shift(-Pulled * flip.Pull);
+        Slide(-Pulled * flip.Pull, isSmooth: false);
         isPulled = true;
         if (touch is not (Touch.Began or Touch.Moving)) loosen.Start();
         return true;
@@ -117,24 +140,23 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
     {
         loosen.Stop();
         if (!isPulled) return;
-        isPulled = false;
-        mover.Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(300), Easing = new CubicEaseOut() }];
-        mover.RenderTransform = Shift(0);
+        Slide(0, isSmooth: true);
     }
 
     /// 直接翻到第几天。
     public void Jump(int day) => flip.Jump(day);
 
     private const double Pulled = 16;
-    private static Avalonia.Media.Transformation.TransformOperations Shift(double x) =>
-        Avalonia.Media.Transformation.TransformOperations.Parse(FormattableString.Invariant($"translateX({x:0.##}px)"));
 
-    public MediaSession? Media
+    /// 日子和右边的事一起偏一点；看着的那天挪到白圆里。
+    private void Slide(double pull, bool isSmooth)
     {
-        set
+        if (pull == 0) isPulled = false;
+        foreach (var (part, x) in new[] { ((Control)strip, pull - DayWidth * flip.Index), (mover, pull) })
         {
-            media = value;
-            ShowMedia();
+            part.Transitions = !isSmooth ? null :
+                [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(300), Easing = new CubicEaseOut() }];
+            part.RenderTransform = TransformOperations.Parse(FormattableString.Invariant($"translateX({x:0.##}px)"));
         }
     }
 
@@ -156,32 +178,31 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
     {
         var now = clock();
         var day = now.Date.AddDays(flip.Index);
-        title.Text = Event.DayName(day, now);
-        for (var i = 0; i < Days; i++)
+        title.Text = $"{day:M月d日}";
+        for (var i = 0; i < cells.Length; i++)
         {
-            var date = now.Date.AddDays(i);
-            var has = agenda.Day(date, now).Count > 0 || (i == 0 && agenda.Shelved.Count > 0);
-            dots[i].Background = has ? Look.Tint : Quiet;
-            dots[i].Width = i == flip.Index ? 16 : 6;
+            var date = now.Date.AddDays(i - Around);
+            var isShown = date == day;
+            cells[i].Name.Text = $"{"日一二三四五六"[(int)date.DayOfWeek]}";
+            var number = cells[i].Number;
+            number.Text = $"{date.Day}";
+            number.Foreground = isShown ? Brushes.Black : date < now.Date ? Look.Dim : Number;
+            number.FontWeight = isShown ? FontWeight.SemiBold : FontWeight.Normal;
         }
 
         var items = Items(day, now);
-        var timed = items.Where(i => !i.IsShelved).ToList();
         // 事多时省掉过去了的日程，它们没什么要做的了。还要做的全列出来。
-        var gone = timed.Where(i => i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
-        var kept = items.Where(i => !gone.Contains(i)).ToList();
-        var next = timed.FirstOrDefault(i => flip.Index == 0 && i.At >= now);
-        var entries = kept.Select(i => new EventEntry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, i == next)).ToList();
-        // 圆点插在过去的和没到的中间。
-        var bead = flip.Index == 0 ? entries.Count(e => !e.Item.IsShelved && e.Item.At < now) : -1;
+        var gone = items.Where(i => !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
+        var entries = items.Where(i => !gone.Contains(i))
+            .Select((i, at) => new EventEntry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, at == 0)).ToList();
 
-        object[] signature = [day, bead, .. entries];
-        if (direction == 0 && signature.SequenceEqual(shownRows)) { ShowMedia(); return; }
+        object[] signature = [day, .. entries];
+        if (direction == 0 && signature.SequenceEqual(shownRows)) return;
         shownRows = signature;
         // 换了一天，行都重新做，免得带着上回鼠标停过的样子；正在收走的那行留着。
         if (direction != 0) foreach (var key in rows.Keys.Except(lines.Completing.Keys).ToList()) rows.Remove(key);
         var height = body.Bounds.Height;
-        var page = Page(day, entries, bead);
+        var page = Page(day, entries);
         if (direction == 0 || current is null)
         {
             body.Children.Clear();
@@ -190,7 +211,6 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
         else _ = SlideAsync(current, page, direction);
         current = page;
         body.Glide(height, page);
-        ShowMedia();
     }
 
     /// 旧的一天滑出去，新的滑进来。
@@ -220,88 +240,25 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
         }
     }
 
-    private Control Page(DateTime day, List<EventEntry> entries, int bead)
+    private Control Page(DateTime day, List<EventEntry> entries)
     {
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
-        var marks = new List<Control>();
-        for (var i = 0; i <= entries.Count; i++)
+        if (entries.Count == 0)
         {
-            if (i == bead && entries.Count > 0)
-            {
-                var now = new Bead();
-                marks.Add(now);
-                stack.Children.Add(EventRows.Columns(20, null, now, null));
-            }
-            if (i == entries.Count) break;
-            var entry = entries[i];
+            var nothing = Look.One(day == clock().Date ? "今天没别的事" : "没有安排", 15);
+            nothing.HorizontalAlignment = HorizontalAlignment.Center;
+            return new Panel { Height = 126, VerticalAlignment = VerticalAlignment.Top, Children = { nothing } };
+        }
+        var stack = new StackPanel { Margin = new Thickness(Bleed, 0), VerticalAlignment = VerticalAlignment.Top };
+        foreach (var entry in entries)
+        {
             var key = (entry.Item.Event.Id, entry.Item.At);
             // 同一件事原样留着那一行，鼠标停着的和划到一半的都不重来。
             var row = rows.TryGetValue(key, out var old) && old.Entry == entry ? old.Row : lines.Build(entry);
             rows[key] = (entry, row);
             (row.Parent as Panel)?.Children.Remove(row);
-            var isFirstShelved = entry.Item.IsShelved && (i == 0 || !entries[i - 1].Item.IsShelved);
-            row.Margin = new Thickness(0, isFirstShelved ? 12 : 0, 0, 0);
-            if (!entry.Item.IsShelved) marks.Add(row.Mark);
             stack.Children.Add(row);
         }
-        if (entries.Count == 0)
-        {
-            var isToday = day == clock().Date;
-            var nothing = Look.One(isToday ? "今天没别的事" : $"{Event.DayName(day, clock())}没有安排", 15);
-            // 别的日子那一页什么记号都没有，字就顶到左边。
-            nothing.VerticalAlignment = VerticalAlignment.Center;
-            stack.Children.Add(isToday ? EventRows.Columns(36, null, new Bead(), nothing) : new Panel { Height = 36, Children = { nothing } });
-            if (isToday)
-            {
-                var hint = Look.One($"按住 {talkKey} 说一句");
-                hint.Margin = new Thickness(NameLeft, 2, 0, 0);
-                stack.Children.Add(hint);
-            }
-        }
-        return new Panel { Margin = new Thickness(Bleed, 0), VerticalAlignment = VerticalAlignment.Top, Children = { stack, new Thread(stack, marks) } };
-    }
-
-    private void ShowMedia()
-    {
-        if (ring is not null) ring.Session = media;
-        var now = media is null ? null : (object)(media.Title, media.Artist, media.AppName, media.Kind, media.IsPlaying);
-        var isSameCover = (media?.Cover ?? []).AsSpan().SequenceEqual(cover ?? []);
-        if (Equals(now, shownMedia) && isSameCover) return;
-        shownMedia = now;
-        var height = music.Bounds.Height;
-        if (!isSameCover)
-        {
-            cover = media?.Cover;
-            picture?.Dispose();
-            picture = cover is null ? null : new Avalonia.Media.Imaging.Bitmap(new MemoryStream(cover));
-        }
-        music.Children.Clear();
-        ring = null;
-        Cover = null;
-        // 最后一行字上下居中，看着下面会比两边空，让回去一点。
-        Margin = new Thickness(0, 0, 0, media is null ? -8 : 0);
-        if (media is null) { music.Glide(height, null); return; }
-
-        var art = Cover = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Look.Glass };
-        if (picture is not null) art.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
-        else art.Child = Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim);
-        var words = new StackPanel
-        {
-            Spacing = 3, VerticalAlignment = VerticalAlignment.Center,
-            Children = { Look.One(media.Title, 15, color: Look.White), Look.One(media.Artist.Length > 0 ? media.Artist : media.AppName) },
-        };
-        var pause = Look.Button(media.IsPlaying ? Icon.Pause : Icon.Play, media.IsPlaying ? "暂停" : "播放", () => send(MediaCommand.PlayPause));
-        ring = new Arc { Session = media };
-        var buttons = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
-            Children = { new Panel { Width = 38, Height = 38, Children = { ring, pause } } },
-        };
-        if (media.Kind == MediaKind.Music) buttons.Children.Add(Look.Button(Icon.Next, "下一首", () => send(MediaCommand.Next)));
-        var line = Look.Row(art, words, buttons);
-        line.Margin = new Thickness(0, 18, 0, 0);
-        music.Children.Add(line);
-        music.Glide(height, line);
+        return stack;
     }
 
     /// 里面的东西换了，高度从原来的慢慢变到新的，黑块才跟得顺。
@@ -311,15 +268,15 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
 
         public Gliding() => ClipToBounds = true;
 
-        public async void Glide(double from, Control? next)
+        public async void Glide(double from, Control next)
         {
             var mine = ++turn;
             Transitions = null;
             Height = double.NaN;
             // 还没摆出来过，没什么好过渡的。
             if (Bounds.Width == 0) return;
-            next?.Measure(new Size(Bounds.Width, double.PositiveInfinity));
-            var to = next?.DesiredSize.Height ?? 0;
+            next.Measure(new Size(Bounds.Width, double.PositiveInfinity));
+            var to = next.DesiredSize.Height;
             if (Math.Abs(to - from) < 0.5) return;
             Height = from;
             Transitions = [Look.Glide(HeightProperty, 220)];
@@ -328,89 +285,6 @@ public sealed class TodayPage : StackPanel, ITurnable, IHasCover
             if (mine != turn) return;
             Transitions = null;
             Height = double.NaN;
-        }
-    }
-
-    /// 从第一个记号穿到最后一个的细线，到记号跟前断开，像串起来的珠子。
-    private sealed class Thread : Control
-    {
-        private readonly List<Control> marks;
-        private static readonly IBrush Faint = new SolidColorBrush(Color.FromArgb(36, 255, 255, 255));
-
-        public Thread(Control under, List<Control> marks)
-        {
-            this.marks = marks;
-            IsHitTestVisible = false;
-            under.LayoutUpdated += (_, _) => InvalidateVisual();
-        }
-
-        public override void Render(DrawingContext c)
-        {
-            (Point Center, double Half)? last = null;
-            foreach (var mark in marks)
-            {
-                if (mark is EventRows.Tick { IsLeaving: true }) continue;
-                if (mark.TranslatePoint(new Point(mark.Bounds.Width / 2, mark.Bounds.Height / 2), this) is not { } center) continue;
-                var half = mark.Bounds.Height / 2 + 3;
-                if (last is { } from && center.Y - half > from.Center.Y + from.Half)
-                    c.FillRectangle(Faint, new Rect(center.X - 0.75, from.Center.Y + from.Half, 1.5, center.Y - half - from.Center.Y - from.Half));
-                last = (center, half);
-            }
-        }
-    }
-
-    /// 现在：一颗慢慢呼吸的圆点。
-    private sealed class Bead : Moving
-    {
-        private double time;
-
-        public Bead() => (Width, Height, HorizontalAlignment) = (11, 11, HorizontalAlignment.Center);
-
-        protected override bool IsMoving => true;
-        protected override void Advance(double seconds) => time += seconds;
-
-        public override void Render(DrawingContext c)
-        {
-            var radius = 4 + 0.75 * (1 - Math.Cos(time * 2 * Math.PI / 2.4));
-            c.DrawEllipse(Look.Tint, null, new Point(5.5, 5.5), radius, radius);
-        }
-    }
-
-    /// 暂停按钮外面那圈进度，一秒走一下就够了。
-    private sealed class Arc : Control
-    {
-        private readonly DispatcherTimer second = new() { Interval = TimeSpan.FromSeconds(1) };
-        private MediaSession? session;
-
-        public Arc()
-        {
-            IsHitTestVisible = false;
-            second.Tick += (_, _) => InvalidateVisual();
-        }
-
-        public MediaSession? Session
-        {
-            set { session = value; InvalidateVisual(); }
-        }
-
-        protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-        {
-            base.OnAttachedToVisualTree(e);
-            second.Start();
-        }
-
-        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-        {
-            second.Stop();
-            base.OnDetachedFromVisualTree(e);
-        }
-
-        public override void Render(DrawingContext c)
-        {
-            if (session is not { Duration.Ticks: > 0 } s) return;
-            var at = s.Position + (s.IsPlaying ? DateTimeOffset.Now - s.At : default);
-            var part = at / s.Duration;
-            Notch.Ring.Draw(c, new Point(Bounds.Width / 2, Bounds.Height / 2), 18, part);
         }
     }
 }

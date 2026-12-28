@@ -28,8 +28,20 @@ public static class Look
 {
     public static readonly IBrush Tint = new SolidColorBrush(Color.FromRgb(176, 204, 255));
     public static readonly IBrush White = new SolidColorBrush(Color.FromArgb(245, 255, 255, 255));
-    public static readonly IBrush Dim = new SolidColorBrush(Color.FromArgb(160, 255, 255, 255));
-    public static readonly IBrush Line = new SolidColorBrush(Color.FromRgb(74, 74, 74));
+    public static readonly IBrush Dim = new SolidColorBrush(Color.FromRgb(142, 142, 147));
+    /// 空着的小方块的边、倒计时的线。
+    public static readonly IBrush Line = new SolidColorBrush(Color.FromRgb(90, 90, 94));
+    /// 没连日历的事用这个颜色。
+    private static readonly IBrush Blue = new SolidColorBrush(Color.FromRgb(111, 183, 242));
+    /// 每个日历自己的颜色，跟日历对完以后填进来。
+    public static Dictionary<string, IBrush> Calendars { get; } = [];
+    public static IBrush Of(string? calendar) => calendar is not null && Calendars.TryGetValue(calendar, out var color) ? color : Blue;
+
+    /// 事情左边那道杠。
+    public static Border Bar(IBrush color, double height) => new()
+    {
+        Width = 3, Height = height, CornerRadius = new CornerRadius(1.5), Background = color, VerticalAlignment = VerticalAlignment.Center,
+    };
 
     public static TextBlock Text(string text, double size = 15, bool bold = false, IBrush? color = null) => new()
     {
@@ -87,16 +99,17 @@ public static class Look
     public static Control Button(Icon icon, string name, Action action, bool main = false)
     {
         var picture = Picture(icon, main ? Ink : White);
-        var button = Pressable(picture, action, main ? Tint : Glass, main ? Bright : GlassBright);
-        (button.Width, button.Height, button.CornerRadius) = (32, 32, new CornerRadius(16));
+        var button = Pressable(picture, action, main ? Brushes.White : Round, main ? Bright : RoundBright);
+        (button.Width, button.Height, button.CornerRadius) = (34, 34, new CornerRadius(17));
         Avalonia.Automation.AutomationProperties.SetName(button, name);
         return button;
     }
 
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(16, 24, 40));
-    private static readonly IBrush Bright = new SolidColorBrush(Color.FromRgb(208, 224, 255));
+    private static readonly IBrush Ink = Brushes.Black;
+    private static readonly IBrush Bright = new SolidColorBrush(Color.FromRgb(214, 214, 218));
+    private static readonly IBrush Round = new SolidColorBrush(Color.FromRgb(42, 42, 45));
+    private static readonly IBrush RoundBright = new SolidColorBrush(Color.FromRgb(66, 66, 70));
     public static readonly IBrush Glass = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
-    private static readonly IBrush GlassBright = new SolidColorBrush(Color.FromArgb(56, 255, 255, 255));
 
     /// 鼠标放上去变亮，按下去缩一点。
     private static Border Pressable(Control inside, Action action, IBrush rest, IBrush over)
@@ -179,44 +192,39 @@ public abstract class Moving : Control
     }
 }
 
-/// 长方块右下角挂着一个圆圈，勾掉时两个都填满，颜色从圆圈那边推过去。
+/// 小方块右下角挂着一个圆圈，勾掉时两个都填满，颜色从圆圈那边推过去。
 public sealed class CheckTile : Moving
 {
-    private static readonly Rect Box = new(0.5, 0.5, 35, 25);
-    private double time = -1;
+    /// 点的地方比画的大，多出来的不占位置。
+    private const double MoreX = 12, MoreY = 10;
+    private static readonly Rect Box = new(1, 1, 19, 14);
+    private readonly IBrush color;
+    private double time;
 
-    public CheckTile()
+    /// isDone 一出来就是填满的。
+    public CheckTile(IBrush color, bool isDone = false)
     {
-        Width = 43;
-        Height = 33;
-        Cursor = new Cursor(StandardCursorType.Hand);
+        this.color = color;
+        time = isDone ? 1 : -1;
+        (Width, Height, Margin) = (26 + MoreX * 2, 22 + MoreY * 2, new Thickness(-MoreX, -MoreY));
+        VerticalAlignment = VerticalAlignment.Center;
     }
 
     protected override bool IsMoving => time is >= 0 and < 0.4;
     protected override void Advance(double seconds) => time += seconds;
     public void Fill() { time = 0; Wake(); }
 
-    /// 圆圈自己就是倒计时：还剩几成。
-    public double Remaining
-    {
-        set { remaining = value; InvalidateVisual(); }
-    }
-
-    private double remaining = 1;
-    private static readonly IBrush Faint = new SolidColorBrush(Color.FromArgb(64, 176, 204, 255));
-
     public override void Render(DrawingContext c)
     {
         c.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+        using var _ = c.PushTransform(Matrix.CreateTranslation(MoreX, MoreY));
         var fill = time < 0 ? 0 : Look.Ease((time - 0.1) / 0.3);
-        using (c.PushClip(new RoundedRect(Box, 6)))
-            c.FillRectangle(Look.Tint, new Rect(Box.Right - Box.Width * fill, 0, Box.Width * fill, 26));
-        c.DrawRectangle(null, new Pen(fill > 0 ? Look.Tint : Look.Line), Box, 6, 6);
-        var center = new Point(34, 24);
-        c.DrawEllipse(Brushes.Black, null, center, 11, 11);
-        if (time >= 0) { c.DrawEllipse(Look.Tint, new Pen(Look.Tint, 2), center, 8, 8); return; }
-        c.DrawEllipse(null, new Pen(Faint, 2), center, 8, 8);
-        Ring.Draw(c, center, 8, remaining);
+        using (c.PushClip(new RoundedRect(Box, 4)))
+            c.FillRectangle(color, new Rect(Box.Right - Box.Width * fill, 0, Box.Width * fill, 16));
+        c.DrawRectangle(null, new Pen(fill > 0 ? color : Look.Line, 1.5), Box, 4, 4);
+        var center = new Point(19, 15);
+        c.DrawEllipse(Brushes.Black, null, center, 7.5, 7.5);
+        c.DrawEllipse(time >= 0 ? color : null, new Pen(color, 2), center, 5, 5);
     }
 }
 
@@ -228,7 +236,7 @@ public sealed class StrikeText : Moving
     private readonly FontWeight weight;
     private double time = -1;
 
-    public StrikeText(string text, double size = 16, bool isBold = true)
+    public StrikeText(string text, double size = 15, bool isBold = true)
     {
         (this.text, this.size, weight) = (text, size, isBold ? FontWeight.SemiBold : FontWeight.Normal);
         VerticalAlignment = VerticalAlignment.Center;
@@ -256,11 +264,11 @@ public sealed class StrikeText : Moving
         layout.Draw(c, default);
         if (time < 0) return;
         var line = layout.TextLines[0];
-        c.FillRectangle(Look.Dim, new Rect(0, line.Height * 0.54, line.Width * Look.Ease((time - 0.1) / 0.3), 1));
+        c.FillRectangle(Look.White, new Rect(-2, line.Height * 0.53, (line.Width + 4) * Look.Ease((time - 0.1) / 0.3), 2));
     }
 }
 
-/// 慢慢收完的线。鼠标放上去就停住。提醒那边只用它数时间，画在圆圈上。
+/// 慢慢收完的灰线。鼠标放上去就停住。
 public class FuseLine : Moving
 {
     private readonly double length;
@@ -297,16 +305,15 @@ public class FuseLine : Moving
     public override void Render(DrawingContext c)
     {
         var width = Bounds.Width * Remaining;
-        if (width > 0.5) c.DrawRectangle(Look.Tint, null, new Rect(0, 0, width, 2), 1, 1);
+        if (width > 0.5) c.DrawRectangle(Look.Line, null, new Rect(0, 0, width, 2), 1, 1);
     }
 }
 
-/// 提醒的刻度：鼠标进来才露出来，两指左右滑选推迟多久。倒计时也在这里数，画在圆圈上。
+/// 提醒底下那一条：平时是倒计时的灰线，两指左右滑起来才变成刻度，选推迟多久。
 public sealed class Ruler : FuseLine
 {
     private const double Morph = 0.18, Hop = 0.26, Glow = 0.32;
-    private static readonly IBrush Track = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
-    private static readonly IBrush Knob = new SolidColorBrush(Color.FromRgb(223, 235, 255));
+    private static readonly IBrush Track = new SolidColorBrush(Color.FromRgb(51, 51, 54));
 
     private readonly Dial dial = new(ReminderQueue.SnoozeMinutes.Length + 1);
     private double shown, pull, from, to, hop = Hop, glow = Glow;
@@ -405,39 +412,34 @@ public sealed class Ruler : FuseLine
     {
         c.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         var t = Look.Ease(shown);
+        if (t < 1)
+        {
+            // 倒计时淡出去，刻度淡进来，两条线在同一个地方。
+            using var _ = c.PushOpacity(1 - t);
+            base.Render(c);
+        }
         if (t <= 0) return;
 
-        using var unit = Words(" 分钟", Look.Dim);
         using var widest = Words($"{ReminderQueue.SnoozeMinutes[^1]}", Look.Dim);
-        // 最后一格往里让一点，「分钟」正好写到线原来的右头。
-        var end = Bounds.Width - widest.Width / 2 - unit.WidthIncludingTrailingWhitespace;
-        var gap = (end - 2.5) / (stops.Length - 1);
-        for (var i = 0; i < stops.Length; i++) stops[i] = 2.5 + i * gap;
+        // 最后一个数字正好写到线的右头。
+        var gap = (Bounds.Width - widest.Width / 2) / (stops.Length - 1);
+        for (var i = 0; i < stops.Length; i++) stops[i] = i * gap;
 
-        var at = 2.5 + Position * gap;
+        var at = Position * gap;
         var stretch = 15 * Math.Pow(Math.Min(Math.Abs(pull), 1), 1.6) * Math.Sign(pull);
         using (c.PushOpacity(t))
         {
-            c.FillRectangle(Track, new Rect(0, 0.25, Bounds.Width + (end + 2.5 - Bounds.Width) * t, 1.5));
-            if (at > 3) c.FillRectangle(Look.Tint, new Rect(2.5, 0, at - 2.5, 2));
-            for (var i = 0; i < stops.Length; i++)
-                c.DrawEllipse(stops[i] <= at + 1 ? Look.Tint : Look.Line, null, new Point(stops[i], 1), 2.5, 2.5);
-
+            c.DrawRectangle(Track, null, new Rect(0, 0, Bounds.Width, 2), 1, 1);
             var lit = 1 - Math.Clamp(glow / Glow, 0, 1);
-            var halo = 14 * (1 + 0.4 * lit);
-            Bar(c, new SolidColorBrush(Color.FromArgb((byte)(255 * (0.28 + 0.22 * lit)), 176, 204, 255)), at, stretch, halo);
-            Bar(c, Knob, at, stretch, 8 * (1 - 0.16 * Math.Min(Math.Abs(pull), 1)));
-
+            var size = 10 * (1 + 0.16 * lit);
+            c.DrawRectangle(Brushes.White, null,
+                new Rect(at + Math.Min(stretch, 0) - size / 2, 1 - size / 2, size + Math.Abs(stretch), size), size / 2, size / 2);
             for (var i = 1; i < stops.Length; i++)
             {
-                using var number = Words($"{ReminderQueue.SnoozeMinutes[i - 1]}", i == dial.Index ? Look.Tint : Look.Dim);
-                number.Draw(c, new Point(stops[i] - number.Width / 2, 10));
+                using var number = Words($"{ReminderQueue.SnoozeMinutes[i - 1]}", i == dial.Index ? Look.White : Look.Dim);
+                number.Draw(c, new Point(stops[i] - number.Width / 2, 9));
             }
-            unit.Draw(c, new Point(end + widest.Width / 2, 10));
         }
-
-        static void Bar(DrawingContext c, IBrush brush, double x, double stretch, double height) => c.DrawRectangle(
-            brush, null, new Rect(x + Math.Min(stretch, 0) - height / 2, 1 - height / 2, height + Math.Abs(stretch), height), height / 2, height / 2);
     }
 }
 
@@ -577,16 +579,14 @@ public sealed class Handover : Moving
     }
 }
 
-/// 那块黑的本身。浮着时四个角都是圆的；贴着真刘海时上面是直的。宽、高、圆角、上边各挂一根弹簧。
+/// 那块黑的本身。上边直直地贴着屏幕顶，只有下面两个角是圆的。宽、高、圆角各挂一根弹簧。
 public sealed class Blob : Moving
 {
     /// 圆点交给卡片那一下长得慢一点，照定好的时间走，不用弹簧。
     public static readonly TimeSpan Handed = TimeSpan.FromSeconds(0.62);
-    /// 掉下来之前在上面多高。
-    public const double Above = 40;
     /// 弹的那一下会超出一点，四周多要这么几个像素。
     private const double Spare = 4;
-    private readonly Spring width = new(0), height = new(0), corner = new(16), top = new(0);
+    private readonly Spring width = new(0), height = new(0), corner = new(16);
     private Size from;
     private double fromCorner, time = 1;
     private bool wasMoving;
@@ -605,7 +605,7 @@ public sealed class Blob : Moving
     /// 停稳了。
     public event Action? Rested;
 
-    protected override bool IsMoving => time < 1 || !width.IsResting || !height.IsResting || !corner.IsResting || !top.IsResting;
+    protected override bool IsMoving => time < 1 || !width.IsResting || !height.IsResting || !corner.IsResting;
 
     protected override void Advance(double seconds)
     {
@@ -616,7 +616,6 @@ public sealed class Blob : Moving
             height.Step(seconds);
             corner.Step(seconds);
         }
-        top.Step(seconds);
         Stepped?.Invoke();
         if (IsMoving || !wasMoving) return;
         wasMoving = false;
@@ -646,8 +645,10 @@ public sealed class Blob : Moving
     public Size Now => new(Math.Max(0, width.Value), Math.Max(0, height.Value));
     /// 长成之后的大小。
     public Size Target => new(width.Target, height.Target);
-    /// 离该在的地方往上多少，0 到 -40。
-    public double Top => top.Value;
+    /// 长成之后的下圆角。
+    public double Radius => corner.Target;
+    /// 停稳了没有。
+    public bool IsSettled => !IsMoving;
 
     public Size Room
     {
@@ -660,7 +661,7 @@ public sealed class Blob : Moving
         }
     }
 
-    /// isTweak 是露歌名、长刻度这种小变化。
+    /// isTweak 是小块变宽、长刻度这种小变化。
     public void Resize(Size size, double radius, bool animated, bool isTweak = false, bool isHanded = false)
     {
         if (size == Target && radius == corner.Target && animated) return;
@@ -689,22 +690,9 @@ public sealed class Blob : Moving
             corner.Aim(radius, duration, bounce);
         }
         moreWidth = moreHeight = 0;
+        // 收没的时候不能留着坠下来的那一块。
+        if (size.Height == 0) bump = 0;
         Start();
-    }
-
-    /// 掉下来（away 是收上去）。
-    public void Fall(bool away)
-    {
-        var (duration, bounce) = away ? (0.38, 0.0) : (0.45, 0.15);
-        top.Aim(away ? -Above : 0, duration, bounce);
-        Start();
-    }
-
-    /// 出场前先摆到上面。
-    public void Lift()
-    {
-        top.Snap(-Above);
-        Stepped?.Invoke();
     }
 
     private void Start()
@@ -746,7 +734,8 @@ public sealed class Blob : Moving
         var sag = time < 1 ? bump * (1 - Look.Ease(time)) : bump;
         var left = (room - across) / 2;
         var right = left + across;
-        var r = Math.Max(0, Math.Min(corner.Value, Math.Min(bottom, across) / 2));
+        // 上面是直角的话，下面的角可以一直圆到顶，刚长出来时才不发方。
+        var r = Math.Max(0, Math.Min(corner.Value, Math.Min(Flare > 0 ? bottom / 2 : bottom, across / 2)));
         var shape = new StreamGeometry();
         using var g = shape.Open();
         if (Flare > 0)
@@ -757,9 +746,8 @@ public sealed class Blob : Moving
         }
         else
         {
-            g.BeginFigure(new Point(left + r, 0), true);
-            g.LineTo(new Point(right - r, 0));
-            g.ArcTo(new Point(right, r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            g.BeginFigure(new Point(left, 0), true);
+            g.LineTo(new Point(right, 0));
         }
         g.LineTo(new Point(right, bottom - r));
         g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
@@ -779,11 +767,7 @@ public sealed class Blob : Moving
             g.LineTo(new Point(left, Flare));
             g.QuadraticBezierTo(new Point(left, 0), new Point(left - Flare, 0));
         }
-        else
-        {
-            g.LineTo(new Point(left, r));
-            g.ArcTo(new Point(left + r, 0), new Size(r, r), 0, false, SweepDirection.Clockwise);
-        }
+        else g.LineTo(new Point(left, 0));
         g.EndFigure(true);
         return shape;
     }

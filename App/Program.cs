@@ -116,7 +116,6 @@ public sealed class NotchApp : Application
         {
             media = now;
             if (!isPeeking) return;
-            if (list is not null) list.Media = now;
             if (player is not null) player.Media = now;
         });
         _ = watcher.StartAsync();
@@ -149,6 +148,8 @@ public sealed class NotchApp : Application
     /// 跟 iCloud 对完一轮。密码失效了打开设置，只开一次。
     private void Synced()
     {
+        foreach (var calendar in calendars.Calendars)
+            if (Color.TryParse(calendar.Color, out var color)) Look.Calendars[calendar.Path] = new SolidColorBrush(color);
         Sync();
         var was = isLapsed;
         isLapsed = calendars.Trouble == SyncTrouble.BadPassword;
@@ -192,7 +193,6 @@ public sealed class NotchApp : Application
         queue.Update(agenda.Reminders(DateTime.Now).Concat(demos));
         if (!isPeeking) return;
         list?.Update();
-        player?.Update();
     }
 
     /// 放着东西先给播放器，不然是清单。
@@ -201,7 +201,7 @@ public sealed class NotchApp : Application
         if (media is not null && pill.HasPlayer(DateTimeOffset.Now))
         {
             list = null;
-            player = new PlayerPage(agenda, () => DateTime.Now, media, Finish, Send, to => _ = watcher.SeekAsync(to));
+            player = new PlayerPage(media, Send, to => _ = watcher.SeekAsync(to));
             player.ListWanted += ShowList;
             window.Open(player);
         }
@@ -212,7 +212,7 @@ public sealed class NotchApp : Application
     private void ShowList()
     {
         player = null;
-        list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, Send) { Media = media };
+        list = new TodayPage(agenda, () => DateTime.Now, Finish);
         list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
         window.Open(list);
     }
