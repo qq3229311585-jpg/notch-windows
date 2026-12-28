@@ -12,14 +12,14 @@ namespace Notch;
 /// 那块黑的。从屏幕顶上长下来：平常是一小块，有事长成卡片；贴着真刘海时从刘海里长出来、缩回去。
 public sealed class NotchWindow : Window
 {
-    public const double OpenWidth = 364, Side = 20;
+    public const double OpenWidth = 364, Side = 22;
     /// 屏幕顶上没东西时，鼠标顶到中间这么宽也算。
     private const double StripWidth = 180;
-    private const double CardRadius = 24;
+    private const double CardRadius = 24, SmallRadius = 20;
     /// 走的字淡掉要这么久。
     private static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(90);
 
-    private const double ListenWidth = 200;
+    private const double ListenWidth = 180;
 
     // 黑块和里面的字分开放：黑块自己变大变小，字不跟着挤。
     private readonly Blob shape;
@@ -40,6 +40,8 @@ public sealed class NotchWindow : Window
     /// 真刘海的大小，每次打开时量。
     private Size notch;
     private bool isPrepared;
+    /// 开着的是小小一条，不是大卡片。
+    private bool isSmall;
 
     public bool IsOpen { get; private set; }
     /// 正在听或者正在查。
@@ -87,7 +89,7 @@ public sealed class NotchWindow : Window
         CanResize = false;
         FontFamily = new FontFamily("Microsoft YaHei UI, PingFang SC, sans-serif");
         all.Children.Add(shape);
-        // 整颗药丸都能点，不只是字那一块。
+        // 整块都能点，不只是字那一块。
         host.Background = Brushes.Transparent;
         host.PointerReleased += (_, e) => (host.Child as IShaped)?.Click();
         stage = new Stage { Children = { face, gone, host, handover, flight } };
@@ -247,12 +249,12 @@ public sealed class NotchWindow : Window
         handover.Stop();
         if (isThere || grows)
         {
-            // 横线：药丸落在正中间，卡片落在字上面，要点头的落在底下当倒计时。
-            var isPill = page is IShaped && host.Padding.Left == 18;
-            var line = page is ConfirmPage ? size.Height - host.Padding.Bottom - 1 : isPill ? size.Height / 2 : top - 8;
+            // 横线：小的一条落在正中间，卡片落在字上面。
+            var isPill = isSmall;
+            var line = isPill ? size.Height / 2 : top - 8;
             // 横坐标照中线算，跟留白多少无关。
             if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point((handover.Width - before.Width) / 2, beadTop),
-                before.Bead.Radius, line, size.Width - (isPill ? 36 : Side * 2), floor: size.Height, isPill);
+                before.Bead.Radius, line, isPill ? 150 : size.Width - Side * 2, floor: size.Height, isPill);
             // 圆点和勾自己会动，不用浮上来。
             if (page is DonePage || isReturning) page.Opacity = 1;
             // 换下来的也是圆点时接着画，别的换成圆点照样等黑块长一下，不然会切掉一截。
@@ -290,9 +292,10 @@ public sealed class NotchWindow : Window
         After(over + TimeSpan.FromMilliseconds(30), () => { if (gone.Child == old) gone.Child = null; });
     }
 
-    /// 页面放进去有多大。内容少的是药丸，宽跟着字走；别的是卡片。
+    /// 页面放进去有多大。内容少的是小小一条，宽跟着字走；别的是卡片。
     private (Size, double Radius) Measured(Control page)
     {
+        isSmall = false;
         if (page is DonePage done)
         {
             var size = notch.Height > 0 ? new Size(notch.Width + 36, notch.Height + done.Height) : new Size(done.Width, done.Height);
@@ -307,41 +310,33 @@ public sealed class NotchWindow : Window
             host.Width = wide.Card.Width;
             host.Padding = new Thickness(0, notch.Height, 0, 0);
             host.Measure(new Size(wide.Card.Width, double.PositiveInfinity));
-            return (new Size(wide.Card.Width, wide.Card.Height + notch.Height), CardRadius);
+            return (new Size(wide.Card.Width, host.DesiredSize.Height), CardRadius);
         }
         if (page is IShaped shaped && notch.Height == 0)
         {
             host.Padding = default;
             page.Measure(Size.Infinity);
-            var natural = Math.Ceiling(page.DesiredSize.Width) + 36;
+            var edge = shaped.Edge;
+            var natural = Math.Ceiling(page.DesiredSize.Width) + edge.Left + edge.Right;
             // 取双数，居中时两边一样。
             natural += natural % 2;
             if (natural <= OpenWidth || !shaped.Wraps)
             {
-                var width = Math.Clamp(natural, shaped.LeastWidth, OpenWidth);
-                host.Width = width;
-                host.Padding = new Thickness(18, 0);
-                host.Measure(new Size(width, double.PositiveInfinity));
-                var content = page.DesiredSize.Height;
-                // 一行高 48，两行 60，再多就是卡片了。
-                var inner = content - shaped.Extra;
-                if (inner <= 56)
-                {
-                    var above = ((inner <= 36 ? 48 : 60) - inner) / 2;
-                    var below = shaped.Extra > 0 ? 18 : above;
-                    host.Padding = new Thickness(18, above, 18, below);
-                    var height = above + content + below;
-                    return (new Size(width, height), shaped.Extra > 0 ? CardRadius : height / 2);
-                }
+                isSmall = true;
+                host.Width = Math.Clamp(natural, shaped.LeastWidth, OpenWidth);
+                host.Padding = edge;
+                host.Measure(new Size(host.Width, double.PositiveInfinity));
+                return (new Size(host.Width, Math.Ceiling(host.DesiredSize.Height)), SmallRadius);
             }
         }
         host.Width = OpenWidth;
-        host.Padding = new Thickness(Side, notch.Height > 0 ? notch.Height + 10 : 20, Side, page is Voice ? 16 : 20);
+        var isVoice = page is Voice && notch.Height == 0;
+        host.Padding = new Thickness(Side, notch.Height > 0 ? notch.Height + 10 : isVoice ? 14 : 20, Side, isVoice ? 14 : page is Voice ? 16 : 20);
         host.Measure(new Size(OpenWidth, double.PositiveInfinity));
-        return (new Size(OpenWidth, host.DesiredSize.Height), notch.Height > 0 ? 24 : CardRadius);
+        return (new Size(OpenWidth, host.DesiredSize.Height), isVoice ? SmallRadius : CardRadius);
     }
 
-    /// 药丸长出刻度、缩回去。
+    /// 长出刻度、缩回去。
     private void Reshape(Control page)
     {
         if (!IsOpen || host.Child != page) return;

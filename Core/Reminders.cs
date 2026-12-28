@@ -5,6 +5,8 @@ public sealed record Reminder(string Id, string Title, DateTimeOffset Due, strin
     /// 事情本身几点。说了「提前二十分钟提醒」时，它比 Due 晚。
     public DateTimeOffset Start { get; init; } = Due;
     public Kind Kind { get; init; }
+    /// 手机上哪个日历的，显示时用它的颜色。
+    public string? Calendar { get; init; }
 }
 
 /// 弹出来那一刻，外面是什么情况。

@@ -44,7 +44,7 @@ static class Film
         var agenda = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
         foreach (var (name, notch) in new[] { ("换天", new Avalonia.Size(179, 32)), ("换天-Windows", default) })
         {
-            var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
+            var list = new TodayPage(agenda, () => Sample.Now, (_, _) => () => { });
             var script = new List<(double, Action<NotchWindow>)>();
             // 手指往左两下到后天，再往右回一天。
             foreach (var (start, x) in new[] { (1.0, -0.3), (2.0, -0.3), (3.0, 0.3) })
@@ -54,7 +54,7 @@ static class Film
 
         // 一口气滑得很猛，也只翻一天。
         {
-            var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
+            var list = new TodayPage(agenda, () => Sample.Now, (_, _) => () => { });
             var script = new List<(double, Action<NotchWindow>)>();
             for (var i = 0; i < 9; i++) script.Add((1.0 + i * 0.05, w => w.MouseWheel(new(180, 80), new(-0.29, 0))));
             Take("滑得很猛", new(179, 32), 2.4, w => w.Open(list), script);
@@ -62,7 +62,7 @@ static class Film
 
         // 今天已经是头一天，还往前滑：碰一下弹回来，不能卡住。
         {
-            var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
+            var list = new TodayPage(agenda, () => Sample.Now, (_, _) => () => { });
             var script = new List<(double, Action<NotchWindow>)>();
             for (var i = 0; i < 30; i++) { var d = 0.6 * Math.Pow(0.93, i); script.Add((1.0 + i * 0.03, w => w.MouseWheel(new(180, 80), new(d, 0)))); }
             Take("到头", new(179, 32), 2.4, w => w.Open(list), script);
@@ -73,18 +73,18 @@ static class Film
         {
             var mine = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), events);
             TodayPage list = null!;
-            list = new TodayPage(mine, () => Sample.Now, "Ctrl + L", (e, at) =>
+            list = new TodayPage(mine, () => Sample.Now, (e, at) =>
             {
                 var before = mine.Set([new(e.Id, e.Finish(at > Sample.Now ? at : Sample.Now))]);
                 list.Update();
                 return () => { };
-            }, _ => { });
+            });
             Take(name, default, 2.8, w => w.Open(list),
             [
                 (0.8, w =>
                 {
                     var title = list.GetVisualDescendants().OfType<StrikeText>().First(t => t.Title == (name == "勾掉-唯一" ? "去洗澡" : "取快递"));
-                    var at = new Avalonia.Point(90, title.TranslatePoint(new(0, title.Bounds.Height / 2), w)!.Value.Y);
+                    var at = new Avalonia.Point(329, title.TranslatePoint(new(0, title.Bounds.Height / 2), w)!.Value.Y);
                     w.MouseDown(at, MouseButton.Left);
                     w.MouseUp(at, MouseButton.Left);
                 }),
@@ -145,7 +145,7 @@ static class Film
         {
             var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
             var page = Player();
-            page.ListWanted += () => window.Open(new TodayPage(day, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { }) { Media = Sample.Song() });
+            page.ListWanted += () => window.Open(new TodayPage(day, () => Sample.Now, (_, _) => () => { }));
             return [(0.4, w => w.Open(page)), (1.4, _ => page.Pull()), (2.6, w => w.Retract())];
         });
         // 没在放时按着说话又取消：黑块要收干净。

@@ -9,17 +9,17 @@ using Notch.Core;
 
 namespace Notch;
 
-/// 内容少的页面就是一颗大一点的药丸：宽跟着字走，一行高 48，两行 60。
+/// 内容少的页面：宽跟着字走，高是里面的加上四边留白。
 public interface IShaped
 {
-    /// 药丸最窄多宽。
     double LeastWidth { get; }
-    /// 字太长时换行变成卡片；不然就省略号。
+    /// 字太长时换行变成大卡片；不然就省略号。
     bool Wraps { get; }
-    /// 长成卡片以后多出来的高度。宽不变，上面的东西一点不挪。
-    double Extra => 0;
+    /// 四边留多少。
+    Thickness Edge { get; }
+    /// 高度变了，宽不变，上面的东西一点不挪。
     event Action? Reshaped { add { } remove { } }
-    /// 整颗药丸被点了一下。
+    /// 整块被点了一下。
     void Click() { }
 }
 
@@ -34,6 +34,7 @@ public sealed class Capsule : Panel, IShaped
 
     public double LeastWidth { get; }
     public bool Wraps { get; }
+    public Thickness Edge => new(22, 13, button is null ? 22 : 16, 13);
 
     private Control? button;
     private Control[] leaving = [];
@@ -71,9 +72,8 @@ public sealed class Capsule : Panel, IShaped
 /// 弹窗里每一步长什么样。
 public static class Pages
 {
-    private const double Big = 16, Small = 14;
-    /// 记好了和提醒的药丸最窄这么宽。
-    public const double Narrowest = 240;
+    /// 记好了和提醒最窄这么宽。
+    public const double Narrowest = 320;
 
     public static Control Message(string title, string? detail = null, Control? side = null) =>
         new Capsule(Line(null, Words(title, detail), side), 0, wraps: true);
@@ -94,8 +94,8 @@ public static class Pages
 
     private static StackPanel Words(string title, params string?[] details)
     {
-        var words = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { Look.Text(title, Big, true) } };
-        foreach (var detail in details) if (!string.IsNullOrWhiteSpace(detail)) words.Children.Add(Look.Text(detail, Small, color: Look.Dim));
+        var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { Look.Text(title, bold: true) } };
+        foreach (var detail in details) if (!string.IsNullOrWhiteSpace(detail)) words.Children.Add(Look.Text(detail, 14, color: Look.Dim));
         return words;
     }
 
@@ -108,7 +108,7 @@ public static class Pages
         var stack = new StackPanel { Spacing = 18 };
         Capsule? capsule = null;
         var all = added.Concat(finished).ToList();
-        // 只有一件、没有要问的，就是一颗两行的药丸。
+        // 只有一件、没有要问的，就是小小一条。
         var isPill = all.Count == 1 && question is null;
         foreach (var e in all)
         {
@@ -116,61 +116,61 @@ public static class Pages
             var detail = isDone ? "做完了" : string.IsNullOrWhiteSpace(e.Location) ? e.Brief(now) : $"{e.Brief(now)} · {e.Location.Trim()}";
             var words = new StackPanel
             {
-                Spacing = 5, VerticalAlignment = VerticalAlignment.Center,
-                Children = { Look.One(e.Title, Big, true), Look.One(detail) },
+                Spacing = 2, VerticalAlignment = VerticalAlignment.Center,
+                Children = { Look.One(e.Title, 15, true), Look.One(detail) },
             };
-            var sign = Sign(e.Kind, isDone);
+            var sign = Sign(e, isDone, isPill);
             var button = Look.Button(Icon.Undo, "撤销", () => undo(e));
             stack.Children.Add(isPill ? Line(sign, words, button) : Look.Row(sign, words, button));
             if (isPill) (capsule = new Capsule(stack, Narrowest, wraps: false)).Undoable(button, sign, words);
         }
         if (question is not null)
         {
-            var ask = Look.Text(question, color: Look.Tint);
-            ask.Margin = new Thickness(30, 0, 0, 0); // 跟上面的字对齐
+            var ask = Look.Text(question);
+            ask.Margin = new Thickness(SignWidth + 14, 0, 0, 0); // 跟上面的字对齐
             stack.Children.Add(ask);
         }
         return capsule is null ? stack : capsule;
     }
 
-    /// 跟到点弹窗一个意思：圆圈是提醒，能勾掉；竖杠是日程，到点就过去。
-    private static Control Sign(Kind kind, bool isDone) => new Panel
-    {
-        Width = 16, Height = 22, VerticalAlignment = VerticalAlignment.Top,
-        Children =
-        {
-            kind == Kind.Event && !isDone
-                ? new Border { Width = 4, Height = 20, CornerRadius = new CornerRadius(2), Background = Look.Tint }
-                : new Avalonia.Controls.Shapes.Ellipse { Width = 15, Height = 15, Stroke = Look.Tint, StrokeThickness = 2, Fill = isDone ? Look.Tint : null },
-        },
-    };
+    private const double SignWidth = 26;
+
+    /// 跟到点弹窗一个意思：小方块带圆圈的是提醒，能勾掉；竖杠是日程，到点就过去。
+    /// 几件排在一起时（isAlone 是 false）都占一样宽，字才对得齐。
+    public static Control Sign(Event e, bool isDone = false, bool isAlone = true) => e.Kind == Kind.Event && !isDone
+        ? new Panel { Width = isAlone ? 3 : SignWidth, Children = { Look.Bar(Look.Of(e.Calendar), 36) } }
+        : new CheckTile(Look.Of(e.Calendar), isDone) { IsHitTestVisible = false };
 }
 
-/// 改和删先问一声。回车或点亮着的那个就是同意；点叉、按 Esc、往上滑，或者等线走完，都是不动。
-public sealed class ConfirmPage : StackPanel
+/// 改和删先问一声。回车或点白的那个就是同意；点叉、按 Esc、往上滑，或者等久了，都是不动。
+public sealed class ConfirmPage : Panel, IShaped
 {
     private bool isOver;
     private readonly Control agree;
     /// 同意以后要划掉的那些旧字。
     private readonly List<Sweep> struck = [];
-    public FuseLine Fuse { get; } = new(TimeSpan.FromSeconds(15));
+    /// 只管数时间，不画出来。
+    public FuseLine Fuse { get; } = new(TimeSpan.FromSeconds(15)) { Height = 0, Opacity = 0 };
     public event Action<bool>? Answered;
+    public double LeastWidth => 340;
+    public bool Wraps => true;
+    public Thickness Edge => new(22, 13, 18, 13);
 
     public ConfirmPage(IReadOnlyList<Change> changes, DateTime now)
     {
-        var rows = new StackPanel { Spacing = 16, VerticalAlignment = VerticalAlignment.Center };
+        var rows = new StackPanel { Spacing = 14, VerticalAlignment = VerticalAlignment.Center };
         foreach (var (before, after) in changes)
         {
-            var words = new StackPanel { Spacing = 6 };
+            var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
             if (after is null)
             {
                 // 只划名字。
-                words.Children.Add(Struck(Look.Text($"取消「{before.Title}」？", 16, true), TimeSpan.FromMilliseconds(240), 3, before.Title.Length));
+                words.Children.Add(Struck(Look.Text($"取消「{before.Title}」？", bold: true), TimeSpan.FromMilliseconds(240), 3, before.Title.Length));
                 words.Children.Add(Look.Text(before.When(now), 14, color: Look.Dim));
             }
             else
             {
-                words.Children.Add(before.Title == after.Title ? Look.Text(after.Title, 16, true) : Turn(before.Title, after.Title, 16));
+                words.Children.Add(before.Title == after.Title ? Look.Text(after.Title, bold: true) : Turn(before.Title, after.Title, 15));
                 if (before.Kind != after.Kind) words.Children.Add(Turn(Called(before.Kind), Called(after.Kind), 14));
                 var (was, will) = (before.When(now), after.When(now));
                 // 同一天只写新的钟点，一眼看出改了多少。
@@ -179,22 +179,21 @@ public sealed class ConfirmPage : StackPanel
                 if (before.Location != after.Location) words.Children.Add(Turn(before.Location, after.Location, 14));
                 if (before.Note != after.Note) words.Children.Add(Turn(before.Note, after.Note, 14));
             }
-            rows.Children.Add(words);
+            rows.Children.Add(Pages.Line(Pages.Sign(before, isAlone: changes.All(c => c.Before.Kind == before.Kind)), words, null));
         }
         agree = Look.Button(Icon.Enter, "同意，也可以按回车", () => Answer(true), main: true);
-        Children.Add(Look.Row(null, rows, new StackPanel
+        Children.Add(Pages.Line(null, rows, new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
             Children = { Look.Button(Icon.Cross, "不动", () => Answer(false)), agree },
         }));
-        Fuse.Margin = new Thickness(0, 16, 0, 0);
         Fuse.Finished += () => Answer(false);
         Children.Add(Fuse);
     }
 
     private static string Called(Kind kind) => kind == Kind.Event ? "日程" : "提醒";
 
-    /// 旧的，箭头，新的亮着。旧的等点了头才划掉。
+    /// 旧的灰着，箭头，新的白的。旧的等点了头才划掉。
     private WrapPanel Turn(string? was, string? will, double size)
     {
         var line = new WrapPanel();
@@ -206,7 +205,7 @@ public sealed class ConfirmPage : StackPanel
             arrow.Margin = new Thickness(8, 0);
             line.Children.Add(arrow);
         }
-        line.Children.Add(Look.Text(will ?? "", size, true, Look.Tint));
+        line.Children.Add(Look.Text(will ?? "", size, size > 14));
         return line;
     }
 
@@ -236,7 +235,7 @@ public sealed class ConfirmPage : StackPanel
             foreach (var part in parts)
             {
                 if (left <= 0) break;
-                c.FillRectangle(Look.Tint, new Rect(part.X, part.Y + part.Height * 0.54 - 1, Math.Min(left, part.Width), 2));
+                c.FillRectangle(Look.White, new Rect(part.X, part.Y + part.Height * 0.54 - 1, Math.Min(left, part.Width), 2));
                 left -= part.Width;
             }
         }
@@ -261,17 +260,18 @@ public sealed class ConfirmPage : StackPanel
     }
 }
 
-/// 到点弹出的那一条。提醒有圆圈，能勾掉、能推迟；日程是一道竖杠，看过就行，点一下收走。
-/// 倒计时就是圆圈自己、竖杠自己在变短。
+/// 到点弹出的那一条，底下一根灰线慢慢变短。提醒能勾掉、能推迟；日程是一道竖杠，看过就行，点一下收走。
 public sealed class DuePage : StackPanel, ITurnable, IShaped
 {
-    /// 刻度那一块的高。
-    private const double RulerRoom = 42;
-    private readonly CheckTile tile = new();
+    private const double SignWidth = 26;
+    /// 底下那一条多高：只有线的时候、变成刻度的时候。
+    private const double LineRoom = 14, RulerRoom = 40;
+    private readonly CheckTile? tile;
     private readonly StrikeText name;
     private readonly RollText time = new();
     private readonly Ruler? ruler;
-    private readonly Border? fold;
+    private readonly Border foot;
+    private readonly bool isTall;
     private bool isOver;
     public FuseLine Fuse { get; }
     public event Action? Completed;
@@ -285,6 +285,7 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
     {
         name = new StrikeText(reminder.Title);
         var isEvent = reminder.Kind == Kind.Event;
+        var tint = Look.Of(reminder.Calendar);
         // 还没到的往上取整，早到的几秒不算少一分钟。
         var late = (int)Math.Floor((now - reminder.Start).TotalMinutes);
         // 右边写这会儿几点。推迟过、晚弹了的提醒都不提晚了多久，日程才说开始多久了。
@@ -294,37 +295,31 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         // 提醒的钟点会换成「20 分钟后」，位置先留够，标题才不跳。
         if (!isEvent) time.MinWidth = 68;
 
-        var words = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { name } };
-        if (!string.IsNullOrWhiteSpace(reminder.Note)) words.Children.Add(Look.One(reminder.Note.Trim().ReplaceLineEndings(" ")));
-        var bar = isEvent ? new EventBar() : null;
-        Children.Add(Pages.Line(bar is null ? tile : bar, words, time));
+        var words = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { name } };
+        isTall = !string.IsNullOrWhiteSpace(reminder.Note);
+        if (isTall) words.Children.Add(Look.One(reminder.Note!.Trim().ReplaceLineEndings(" ")));
+        Control sign = isEvent ? Look.Bar(tint, isTall ? 36 : 22) : tile = new CheckTile(tint);
+        Children.Add(Pages.Line(sign, words, time));
 
-        if (isEvent)
-        {
-            LeastWidth = Pages.Narrowest;
-            // 只管数时间，不画出来。
-            Fuse = new FuseLine(ReminderQueue.Stay) { Height = 0, Opacity = 0 };
-            Fuse.Moved += left => bar!.Remaining = left;
-            Children.Add(Fuse);
-            return;
-        }
-        // 窄了刻度摆不开。
-        LeastWidth = 300;
-        // 靠上摆：收起来时外面那层高是 0，居中的话刻度会往上跳。
-        Fuse = ruler = new Ruler { Margin = new Thickness(57, 12, 0, 0), VerticalAlignment = VerticalAlignment.Top };
-        Fuse.Moved += left => tile.Remaining = left;
-        fold = new Border { Height = 0, Child = ruler };
-        Children.Add(fold);
+        Fuse = isEvent ? new FuseLine(ReminderQueue.Stay) : ruler = new Ruler();
+        // 跟上面的字对齐。靠上摆，变高时线自己不挪。
+        Fuse.Margin = new Thickness((isEvent ? 3 : SignWidth) + 14, 12, 0, 0);
+        Fuse.VerticalAlignment = VerticalAlignment.Top;
+        foot = new Border { Height = LineRoom, Child = Fuse };
+        Children.Add(foot);
+        if (ruler is null) return;
+
         ruler.Morphed += () =>
         {
-            fold.Height = ruler.IsRuler ? RulerRoom : 0;
+            foot.Height = ruler.IsRuler ? RulerRoom : LineRoom;
             Reshaped?.Invoke();
         };
+        tile!.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
         tile.PointerReleased += (_, e) => { e.Handled = true; Complete(); };
         var (rest, color) = (time.Text, time.Foreground);
         ruler.Stepped += index =>
         {
-            time.Set(index == 0 ? rest : $"{ReminderQueue.SnoozeMinutes[index - 1]} 分钟后", index == 0 ? color : Look.Tint);
+            time.Set(index == 0 ? rest : $"{ReminderQueue.SnoozeMinutes[index - 1]} 分钟后", index == 0 ? color : Look.White);
             Ticked?.Invoke(index);
         };
         ruler.Chosen += index => Dispatcher.UIThread.Post(() =>
@@ -337,9 +332,9 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         });
     }
 
-    public double LeastWidth { get; }
+    public double LeastWidth => Pages.Narrowest;
     public bool Wraps => false;
-    public double Extra => fold?.Height ?? 0;
+    public Thickness Edge => new(22, isTall ? 14 : 19, 22, isTall ? 14 : 11);
 
     public void Click()
     {
@@ -360,35 +355,13 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         return true;
     }
 
-    /// 日程左边那道杠：从上往下一点点变短，底下留一根淡的。
-    private sealed class EventBar : Control
-    {
-        private static readonly Avalonia.Media.IBrush Faint = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.FromArgb(64, 176, 204, 255));
-        private double remaining = 1;
-
-        public EventBar() => (Width, MinHeight) = (4, 24);
-
-        public double Remaining
-        {
-            set { remaining = value; InvalidateVisual(); }
-        }
-
-        public override void Render(Avalonia.Media.DrawingContext c)
-        {
-            var (width, height) = (Bounds.Width, Bounds.Height);
-            c.DrawRectangle(Faint, null, new Rect(0, 0, width, height), 2, 2);
-            var lit = height * remaining;
-            if (lit > 0.5) c.DrawRectangle(Look.Tint, null, new Rect(0, height - lit, width, lit), 2, 2);
-        }
-    }
-
     private static string Span(int minutes) => minutes < 60 ? $"{minutes} 分钟" : $"{minutes / 60} 小时";
 
     public void Complete()
     {
         if (isOver) return;
         End();
-        tile.Fill();
+        tile?.Fill();
         name.Strike();
         Completed?.Invoke();
     }

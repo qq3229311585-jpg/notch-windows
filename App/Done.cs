@@ -11,7 +11,7 @@ public sealed class DonePage : Moving
 {
     /// 黑块缩到一半圆点才出来。
     private const double Wait = 0.1, Grow = 0.36, Draw = 0.22, Hold = 0.55, Shrink = 0.26;
-    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(16, 24, 40));
+    private static readonly IBrush Ink = Brushes.Black;
     private readonly DoneKind kind;
     private readonly double length;
     private double time;
@@ -24,7 +24,7 @@ public sealed class DonePage : Moving
     public DonePage(DoneKind kind)
     {
         this.kind = kind;
-        (Width, Height) = (kind == DoneKind.Changed ? 64 : 46, 32);
+        (Width, Height) = (kind == DoneKind.Changed ? 72 : 46, 34);
         length = Wait + (kind == DoneKind.Changed ? Grow + Draw + Hold : Shrink);
     }
 
@@ -51,13 +51,13 @@ public sealed class DonePage : Moving
         if (kind != DoneKind.Changed)
         {
             var left = 4 * (1 - Look.Ease(t / Shrink));
-            if (left > 0.2) c.DrawEllipse(Look.Tint, null, center, left, left);
+            if (left > 0.2) c.DrawEllipse(Brushes.White, null, center, left, left);
             return;
         }
         // 长的时候带一点弹。
         var p = Math.Clamp(t / Grow, 0, 1) - 1;
         var radius = 3.5 + 7.5 * (1 + 2.4 * p * p * p + 1.4 * p * p);
-        c.DrawEllipse(Look.Tint, null, center, radius, radius);
+        c.DrawEllipse(Brushes.White, null, center, radius, radius);
         var drawn = Look.Ease((t - Grow) / Draw);
         if (t <= Grow) return;
         var (a, b, d) = (center + new Point(-5, 0.5), center + new Point(-1.5, 4), center + new Point(5.5, -3.5));
