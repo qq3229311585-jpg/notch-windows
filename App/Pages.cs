@@ -194,14 +194,13 @@ public sealed class ConfirmPage : StackPanel
 
     private static string Called(Kind kind) => kind == Kind.Event ? "日程" : "提醒";
 
-    /// 旧的划掉，箭头，新的亮着。
+    /// 旧的，箭头，新的亮着。旧的等点了头才划掉。
     private WrapPanel Turn(string? was, string? will, double size)
     {
         var line = new WrapPanel();
         if (!string.IsNullOrEmpty(was))
         {
             var old = Look.Text(was, size, color: Look.Dim);
-            old.TextDecorations = Avalonia.Media.TextDecorations.Strikethrough;
             line.Children.Add(Struck(old, TimeSpan.FromMilliseconds(200)));
             var arrow = Look.Text("→", size, color: Look.Dim);
             arrow.Margin = new Thickness(8, 0);

@@ -151,6 +151,9 @@ public sealed class NotchWindow : Window
         face.Width = isFollowing ? shape.Now.Width : shape.Target.Width;
         face.Height = isFollowing ? Math.Min(shape.Now.Height, shape.Target.Height) : shape.Target.Height;
         Trim();
+        // 圆点一直在黑块正中间，黑块还没缩完时也是。
+        if (host.Child is DonePage done && notch.Height == 0)
+            done.RenderTransform = new TranslateTransform(0, Math.Max(0, (shape.Now.Height - done.Height) / 2));
         // 从上面掉下来时一边变大一边变实。
         var there = Math.Clamp(1 + shape.Top / Blob.Above, 0, 1);
         all.RenderTransform = shape.Top == 0 ? null : TransformOperations.Parse(
@@ -264,7 +267,8 @@ public sealed class NotchWindow : Window
             // 圆点和勾自己会动，不用浮上来。
             if (page is DonePage) page.Opacity = 1;
             // 换下来的也是圆点时接着画，别的换成圆点照样等黑块长一下，不然会切掉一截。
-            else if (page is not Voice || before is null) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : 60));
+            else if (page is not Voice || before is null) _ = Appear(page, // 封面正从药丸里长大，会从字上面过去，字等它让开。
+                TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : start is not null && page is IHasCover ? 190 : 60));
         }
         if (isArriving) Enter();
         else if (grows) Reveal();
