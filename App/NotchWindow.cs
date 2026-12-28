@@ -12,7 +12,7 @@ namespace Notch;
 /// 那块黑的。有真刘海就从刘海里长出来、缩回去；没有就平常藏在屏幕上边外面，有事滑下来。
 public sealed class NotchWindow : Window
 {
-    public const double OpenWidth = 320, RestWidth = 180, RestHeight = 26;
+    public const double OpenWidth = 364, Side = 22, RestWidth = 180, RestHeight = 26;
     private static readonly TimeSpan Slide = TimeSpan.FromMilliseconds(380);
 
     private const double ListenWidth = 200;
@@ -64,7 +64,7 @@ public sealed class NotchWindow : Window
         all.Children.Add(host);
         all.Children.Add(handover);
         // 字换行变高了，黑块跟着变。
-        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Resize(new Size(OpenWidth, e.NewSize.Height), 20, animated: true); };
+        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Resize(new Size(OpenWidth, e.NewSize.Height), 24, animated: true); };
         Content = all;
         PointerWheelChanged += (_, e) =>
         {
@@ -104,8 +104,8 @@ public sealed class NotchWindow : Window
         if (!wasOpen) notch = desktop.Notch;
         var grows = notch.Height > 0;
         Width = OpenWidth + margin * 2;
-        var top = grows ? notch.Height + 6 : 15;
-        host.Padding = new Thickness(18, top, 18, 15);
+        var top = grows ? notch.Height + 10 : 20;
+        host.Padding = new Thickness(Side, top, Side, page is Voice ? 16 : 20);
         host.Child = page;
         host.Measure(new Size(OpenWidth, double.PositiveInfinity));
         var size = new Size(OpenWidth, host.DesiredSize.Height);
@@ -119,13 +119,13 @@ public sealed class NotchWindow : Window
         // 从真刘海那么大开始长。正往回缩的时候又打开，就从缩到的地方接着长。
         if (grows && !IsVisible) shape.Resize(notch, NotchRadius, animated: false);
         // 本来就开着，就从现在的大小长过去；刚滑下来的，直接是该有的大小。
-        shape.Resize(size, 20, animated: wasOpen || grows);
+        shape.Resize(size, 24, animated: wasOpen || grows);
         handover.Stop();
         if (wasOpen || grows)
         {
             var isHanded = before?.IsFinished == true && page is not Voice;
             if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point(margin + (OpenWidth - before.Width) / 2, top),
-                before.Bead.Radius, line: top - 3, floor: size.Height);
+                before.Bead.Radius, line: page is ConfirmPage ? size.Height - host.Padding.Bottom - 1 : top - 8, floor: size.Height);
             if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 330 : 190));
         }
         if (wasOpen) return;
@@ -162,7 +162,7 @@ public sealed class NotchWindow : Window
         host.Child = page;
         host.Measure(new Size(OpenWidth, double.PositiveInfinity));
         host.Arrange(new Rect(host.DesiredSize));
-        using (var nowhere = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)OpenWidth, 160))) nowhere.Render(host);
+        using (var nowhere = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)OpenWidth, 200))) nowhere.Render(host);
         host.Child = null;
     }
 
@@ -240,7 +240,7 @@ public sealed class NotchWindow : Window
     {
         if (Screens.Primary is not { } screen) return;
         var width = (int)(Width * (OperatingSystem.IsMacOS() ? 1 : screen.Scaling));
-        Position = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - width) / 2, screen.Bounds.Y);
+        Position = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - width) / 2, screen.Bounds.Y + (int)desktop.Top);
     }
 
     private static int ScreenWidth(Avalonia.Platform.Screen screen) => screen.Bounds.Width;
@@ -251,10 +251,11 @@ public sealed class NotchWindow : Window
         if (Screens.Primary is not { } screen) return false;
         var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
         var x = Math.Abs(cursor.X - (screen.Bounds.X + ScreenWidth(screen) / 2.0));
-        var y = cursor.Y - screen.Bounds.Y;
+        var y = cursor.Y - screen.Bounds.Y - desktop.Top;
         if (IsOpen) return x <= OpenWidth / 2 * scale && y >= 0 && y <= Bounds.Height * scale;
         if (notch.Height > 0) return x <= notch.Width / 2 && y >= 0 && y <= notch.Height;
         var height = staysVisible ? RestHeight * scale : 1;
-        return x <= RestWidth / 2 * scale && y >= 0 && y <= height;
+        // Mac 上试的时候，顶到菜单栏里也算顶到头了。
+        return x <= RestWidth / 2 * scale && y >= -desktop.Top && y <= height;
     }
 }

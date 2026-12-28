@@ -15,6 +15,12 @@ public interface IDesktop : IDisposable
     /// 说话的键，写给人看的。
     string TalkKey { get; }
     Microphone Microphone();
+    /// 弹窗的上边在屏幕多高的地方。Windows 就是最顶上；Mac 上试的时候要让开菜单栏。
+    double Top { get; }
+    /// 正等用户点头：这时按回车就是同意，Esc 就是不要。不等的时候绝不碰这两个键。
+    bool WaitsForAnswer { set; }
+    /// 同意是 true，不要是 false。
+    event Action<bool>? Answered;
     event Action? TalkStarted;
     event Action? TalkEnded;
     event Action? TalkCancelled;

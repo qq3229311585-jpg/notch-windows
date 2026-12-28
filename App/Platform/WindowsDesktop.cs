@@ -7,7 +7,7 @@ namespace Notch.Platform;
 /// 按住 Ctrl+L 说话。普通的快捷键登记不告诉你什么时候松手，要自己听键盘。
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
-    private const int L = 0x4C, Escape = 0x1B, Shift = 0x10, Control = 0x11, Alt = 0x12, LeftControl = 0xA2, RightControl = 0xA3, LeftWin = 0x5B, RightWin = 0x5C;
+    private const int L = 0x4C, Enter = 0x0D, Escape = 0x1B, Shift = 0x10, Control = 0x11, Alt = 0x12, LeftControl = 0xA2, RightControl = 0xA3, LeftWin = 0x5B, RightWin = 0x5C;
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint Size, Time; }
@@ -33,6 +33,9 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public string TalkKey => "Ctrl + L";
     public Avalonia.Size Notch => default;
     public Microphone Microphone() => new WindowsMicrophone();
+    public double Top => 0;
+    public bool WaitsForAnswer { private get; set; }
+    public event Action<bool>? Answered;
     public event Action? TalkStarted;
     public event Action? TalkEnded;
     public event Action? TalkCancelled;
@@ -73,10 +76,21 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
             case Escape when down && isTalking:
                 Finish(TalkCancelled);
                 return true;
+            case Enter or Escape when WaitsForAnswer && down && !Is(Control) && !Is(Shift) && !Is(Alt):
+                WaitsForAnswer = false;
+                swallowed = key;
+                Dispatcher.UIThread.Post(() => Answered?.Invoke(key == Enter));
+                return true;
+            case Enter or Escape when swallowed == key:
+                // 按下是我们收的，抬起来和一直按着的也别漏给别的软件。
+                if (!down) swallowed = 0;
+                return true;
             default:
                 return false;
         }
     }
+
+    private int swallowed;
 
     private void Finish(Action? tell)
     {

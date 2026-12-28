@@ -78,6 +78,9 @@ static class Film
         public Avalonia.Size Notch => notch;
         public string TalkKey => "Ctrl + L";
         public Microphone Microphone() => new FakeMicrophone([]);
+        public double Top => 0;
+        public bool WaitsForAnswer { set { } }
+        public event Action<bool>? Answered { add { } remove { } }
         public event Action? TalkStarted { add { } remove { } }
         public event Action? TalkEnded { add { } remove { } }
         public event Action? TalkCancelled { add { } remove { } }

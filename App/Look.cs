@@ -9,6 +9,8 @@ using Avalonia.VisualTree;
 
 namespace Notch;
 
+public enum Icon { Undo, Enter, Cross, Again, Play, Pause }
+
 /// 颜色、字，和几个小零件，照着 Mac 版来。
 public static class Look
 {
@@ -17,35 +19,79 @@ public static class Look
     public static readonly IBrush Dim = new SolidColorBrush(Color.FromArgb(160, 255, 255, 255));
     public static readonly IBrush Line = new SolidColorBrush(Color.FromRgb(74, 74, 74));
 
-    public static TextBlock Text(string text, double size = 14, bool bold = false, IBrush? color = null) => new()
+    public static TextBlock Text(string text, double size = 15, bool bold = false, IBrush? color = null) => new()
     {
         Text = text, FontSize = size, Foreground = color ?? White, TextWrapping = TextWrapping.Wrap,
         FontWeight = bold ? FontWeight.SemiBold : FontWeight.Normal, VerticalAlignment = VerticalAlignment.Center,
     };
 
-    /// 只有字的按钮，鼠标放上去变亮。
-    public static Control Link(string text, Action action, double size = 13)
+    /// 圆的图标按钮。main 是最主要的那个，填满颜色。
+    public static Control Button(Icon icon, string name, Action action, bool main = false)
     {
-        var label = Text(text, size, color: Tint);
-        var hit = new Border
+        var picture = new Avalonia.Controls.Shapes.Path
         {
-            Child = label, Padding = new Thickness(7, 4), CornerRadius = new CornerRadius(6),
-            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand),
+            Data = Geometry.Parse(icon switch
+            {
+                Icon.Undo => "M6.2,3.2 L3,6.4 L6.2,9.6 M3.2,6.4 H9.6 A3.4,3.4 0 0 1 9.6,13.2 H6.6",
+                Icon.Enter => "M13,3.6 V6.6 A2.8,2.8 0 0 1 10.2,9.4 H3.4 M6.4,6.2 L3.2,9.4 L6.4,12.6",
+                Icon.Cross => "M4.2,4.2 L11.8,11.8 M11.8,4.2 L4.2,11.8",
+                Icon.Again => "M12.9,8.4 A4.9,4.9 0 1 1 11.3,4.4 M11.5,1.9 V4.8 H8.6",
+                Icon.Play => "M5.6,3.6 L12.4,8 L5.6,12.4 Z",
+                _ => "M5.8,3.8 V12.2 M10.2,3.8 V12.2",
+            }),
+            Stroke = main ? Ink : White, Fill = icon == Icon.Play ? White : null, StrokeThickness = 1.6,
+            StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, Width = 16, Height = 16, Stretch = Stretch.None,
         };
-        hit.PointerEntered += (_, _) => hit.Background = new SolidColorBrush(Color.FromArgb(34, 255, 255, 255));
-        hit.PointerExited += (_, _) => hit.Background = Brushes.Transparent;
-        hit.PointerReleased += (_, e) => { e.Handled = true; action(); };
-        return hit;
+        var button = Pressable(picture, action, main ? Tint : Glass, main ? Bright : GlassBright);
+        (button.Width, button.Height, button.CornerRadius) = (32, 32, new CornerRadius(16));
+        Avalonia.Automation.AutomationProperties.SetName(button, name);
+        return button;
+    }
+
+    /// 带字的药丸按钮。
+    public static Control Pill(string text, Action action)
+    {
+        var button = Pressable(Text(text, 13), action, Glass, GlassBright);
+        (button.Height, button.Padding, button.CornerRadius) = (30, new Thickness(13, 0), new CornerRadius(15));
+        return button;
+    }
+
+    private static readonly IBrush Ink = new SolidColorBrush(Color.FromRgb(16, 24, 40));
+    private static readonly IBrush Bright = new SolidColorBrush(Color.FromRgb(208, 224, 255));
+    private static readonly IBrush Glass = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
+    private static readonly IBrush GlassBright = new SolidColorBrush(Color.FromArgb(56, 255, 255, 255));
+
+    /// 鼠标放上去变亮，按下去缩一点。
+    private static Border Pressable(Control inside, Action action, IBrush rest, IBrush over)
+    {
+        inside.HorizontalAlignment = HorizontalAlignment.Center;
+        inside.VerticalAlignment = VerticalAlignment.Center;
+        var button = new Border
+        {
+            Child = inside, Background = rest, Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center,
+            RenderTransformOrigin = RelativePoint.Center, RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)"),
+            Transitions =
+            [
+                new Avalonia.Animation.BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(120) },
+                new Avalonia.Animation.TransformOperationsTransition { Property = Visual.RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(110) },
+            ],
+        };
+        void Scale(string to) => button.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse($"scale({to})");
+        button.PointerEntered += (_, _) => button.Background = over;
+        button.PointerExited += (_, _) => { button.Background = rest; Scale("1"); };
+        button.PointerPressed += (_, _) => Scale("0.9");
+        button.PointerReleased += (_, e) => { e.Handled = true; Scale("1"); action(); };
+        return button;
     }
 
     /// 左边一块、中间占满、右边一块。
     public static Grid Row(Control? left, Control middle, Control? right = null)
     {
-        var grid = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 10 };
+        var grid = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 14 };
         Grid.SetColumn(middle, 1);
         if (left is not null) grid.Children.Add(left);
         // 左边没东西时，把那道空隙补回来，标题才顶到头。
-        else middle.Margin = new Thickness(-10, 0, 0, 0);
+        else middle.Margin = new Thickness(-14, 0, 0, 0);
         grid.Children.Add(middle);
         if (right is null) return grid;
         Grid.SetColumn(right, 2);
@@ -143,7 +189,7 @@ public sealed class StrikeText : Moving
     public void Strike() { time = 0; Wake(); }
 
     private Avalonia.Media.TextFormatting.TextLayout Layout(double width) => new(
-        text, new Typeface(this.GetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty), weight: FontWeight.SemiBold), 14,
+        text, new Typeface(this.GetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty), weight: FontWeight.SemiBold), 16,
         time < 0 ? Look.White : Look.Dim, textWrapping: TextWrapping.Wrap, maxWidth: width);
 
     protected override Size MeasureOverride(Size available)
@@ -328,7 +374,7 @@ public sealed class Handover : Moving
         }
         // 圆点往两边拉成一条线，升上去，再淡掉。
         var wide = Smooth(time / 0.32);
-        var width = radius * 2 + (NotchWindow.OpenWidth - 36 - radius * 2) * wide;
+        var width = radius * 2 + (NotchWindow.OpenWidth - NotchWindow.Side * 2 - radius * 2) * wide;
         var height = radius * 2 + (2 - radius * 2) * wide;
         var up = from.Y + (line - from.Y) * Smooth((time - 0.06) / 0.3);
         using (c.PushOpacity(1 - Smooth((time - 0.55) / 0.4)))

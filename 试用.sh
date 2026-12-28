@@ -1,5 +1,5 @@
 #!/bin/zsh
-# 在 Mac 上试用：先退出 Boring Notch，试完自动打开它。按 Control+C 结束。
+# 在 Mac 上试用，摆的是 Windows 上的样子（后面加 --mac 是贴着真刘海的样子）：先退出 Boring Notch，试完自动打开它。按 Control+C 结束。
 cd "${0:A:h}" || exit 1
 app=$PWD/out/mac/Notch.app
 # 上次的还开着就先关掉，不然 open 只会把旧的又叫出来。

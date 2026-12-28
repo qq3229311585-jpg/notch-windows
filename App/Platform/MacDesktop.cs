@@ -5,7 +5,8 @@ using Avalonia.Threading;
 namespace Notch.Platform;
 
 /// 在 Mac 上试用时的那一份：按住 Ctrl+L 说话。
-public sealed unsafe partial class MacDesktop : IDesktop
+/// 平时摆出 Windows 上的样子；likeMac 是贴着真刘海的样子。
+public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
 {
     private const string Carbon = "/System/Library/Frameworks/Carbon.framework/Carbon";
     private const string Graphics = "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices";
@@ -26,6 +27,8 @@ public sealed unsafe partial class MacDesktop : IDesktop
         uint key, uint modifiers, KeyID id, nint target, uint options, out nint reference);
     [LibraryImport(Carbon)] private static partial int UnregisterEventHotKey(nint reference);
     [LibraryImport(Carbon)] private static partial uint GetEventKind(nint e);
+    [LibraryImport(Carbon)] private static partial int GetEventParameter(
+        nint e, uint name, uint type, nint actualType, nuint size, nint actualSize, KeyID* value);
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public double X, Y, Width, Height; }
     [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint sel_registerName(string name);
     [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint objc_getClass(string name);
@@ -33,49 +36,88 @@ public sealed unsafe partial class MacDesktop : IDesktop
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial Rect GetRect(nint o, nint selector);
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint o, nint selector, nint value);
 
+    private const uint Talk = 1, Yes = 2, YesToo = 3, No = 4;
     private static MacDesktop? shared;
-    private readonly nint hotKey;
+    private readonly List<nint> answerKeys = [];
+    private nint talkKey;
 
     public string TalkKey => "Ctrl + L";
+
+    private static nint Screen => Get(Get(objc_getClass("NSScreen"), sel_registerName("screens")), sel_registerName("firstObject"));
+
     /// 每次现量：换了显示器、改了缩放都跟得上。
     public Avalonia.Size Notch
     {
         get
         {
-            var screens = Get(objc_getClass("NSScreen"), sel_registerName("screens"));
-            var screen = Get(screens, sel_registerName("firstObject"));
-            if (screen == 0) return default;
+            if (!likeMac || Screen is not (not 0 and var screen)) return default;
             var height = GetRect(screen, sel_registerName("safeAreaInsets")).X; // 四个数，头一个是上边
             var left = GetRect(screen, sel_registerName("auxiliaryTopLeftArea"));
             var right = GetRect(screen, sel_registerName("auxiliaryTopRightArea"));
             return height > 0 && right.X > left.X + left.Width ? new(right.X - left.X - left.Width, height) : default;
         }
     }
+
+    /// 菜单栏多高。那一条加上真刘海会挡住东西，Windows 上没有，所以把它的下边当成屏幕顶上。
+    public double Top
+    {
+        get
+        {
+            if (likeMac || Screen is not (not 0 and var screen)) return 0;
+            var whole = GetRect(screen, sel_registerName("frame"));
+            var free = GetRect(screen, sel_registerName("visibleFrame"));
+            return whole.Y + whole.Height - free.Y - free.Height;
+        }
+    }
+
     public Microphone Microphone() => new MacMicrophone();
     public event Action? TalkStarted;
     public event Action? TalkEnded;
     // Mac 上只是试用，没接 Esc 取消。
     public event Action? TalkCancelled { add { } remove { } }
+    public event Action<bool>? Answered;
 
-    public MacDesktop()
+    /// 登记快捷键，开始用。
+    public void Start()
     {
         shared = this;
         const uint keyboard = 0x6B657962; // 'keyb'
         var types = stackalloc EventType[] { new() { Class = keyboard, Kind = 5 }, new() { Class = keyboard, Kind = 6 } };
-        Check(InstallEventHandler(GetApplicationEventTarget(), &OnKey, 2, types, 0, out _));
-        Check(RegisterEventHotKey(37, 0x1000, new() { Signature = 0x4E544348, Id = 1 }, GetApplicationEventTarget(), 0, out hotKey));
+        if (InstallEventHandler(GetApplicationEventTarget(), &OnKey, 2, types, 0, out _) != 0
+            || (talkKey = Register(37, 0x1000, Talk)) == 0)
+            Console.Error.WriteLine("Ctrl+L 没登记上，可能被别的软件占了");
     }
 
-    private static void Check(int status)
+    private static nint Register(uint key, uint modifiers, uint id) =>
+        RegisterEventHotKey(key, modifiers, new() { Signature = 0x4E544348, Id = id }, GetApplicationEventTarget(), 0, out var reference) == 0 ? reference : 0;
+
+    public bool WaitsForAnswer
     {
-        if (status != 0) Console.Error.WriteLine($"Ctrl+L 没登记上（{status}），可能被别的软件占了");
+        set
+        {
+            foreach (var key in answerKeys) _ = UnregisterEventHotKey(key);
+            answerKeys.Clear();
+            if (!value) return;
+            // 两个回车和 Esc，只在等的这几秒登记，等完马上还回去。
+            foreach (var (key, id) in new[] { (36u, Yes), (76u, YesToo), (53u, No) })
+                if (Register(key, 0, id) is not 0 and var reference) answerKeys.Add(reference);
+                else Console.Error.WriteLine("回车或 Esc 没登记上，只能用鼠标点");
+        }
     }
 
     [UnmanagedCallersOnly]
     private static int OnKey(nint next, nint e, nint data)
     {
         var isDown = GetEventKind(e) == 5;
-        Dispatcher.UIThread.Post(() => (isDown ? shared?.TalkStarted : shared?.TalkEnded)?.Invoke());
+        KeyID which;
+        // '----' 里放的是 'hkid'。
+        if (GetEventParameter(e, 0x2D2D2D2D, 0x686B6964, 0, (nuint)sizeof(KeyID), 0, &which) != 0) return 0;
+        var id = which.Id;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (id == Talk) (isDown ? shared?.TalkStarted : shared?.TalkEnded)?.Invoke();
+            else if (isDown) shared?.Answered?.Invoke(id != No);
+        });
         return 0;
     }
 
@@ -106,6 +148,7 @@ public sealed unsafe partial class MacDesktop : IDesktop
 
     public void Dispose()
     {
-        if (hotKey != 0) UnregisterEventHotKey(hotKey);
+        WaitsForAnswer = false;
+        if (talkKey != 0) _ = UnregisterEventHotKey(talkKey);
     }
 }

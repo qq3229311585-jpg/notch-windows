@@ -36,6 +36,7 @@ public sealed class NotchApp : Application
 #endif
     private MediaSession? media;
     private DuePage? due;
+    private ConfirmPage? confirm;
     private DispatcherTimer? leaving;
     private bool isPeeking, isListening, isPutAway;
     private DateTime? pointedSince, leftSince;
@@ -59,7 +60,10 @@ public sealed class NotchApp : Application
 #if WINDOWS
         desktop = new WindowsDesktop();
 #else
-        desktop = new MacDesktop();
+        // 平时摆出 Windows 上的样子；--mac 是贴着真刘海的样子。
+        var mac = new MacDesktop(likeMac: life.Args?.Contains("--mac") == true);
+        mac.Start();
+        desktop = mac;
 #endif
         agenda = new Agenda(Path.Combine(Store.Folder, "events.json"));
         // 自己试的时候：--hear a.wav b.wav，拿现成的录音当麦克风；前面加 --auto 就自己按、自己松。
@@ -67,6 +71,7 @@ public sealed class NotchApp : Application
         microphone = files.Count > 0 ? new FakeMicrophone(files) : desktop.Microphone();
         window = new NotchWindow(desktop) { StaysVisible = settings.Rest == RestMode.Visible };
         window.SwipedUp += PutAway;
+        desktop.Answered += yes => confirm?.Answer(yes);
         desktop.TalkStarted += Listen;
         desktop.TalkEnded += () => _ = HeardAsync();
         desktop.TalkCancelled += () => _ = CancelAsync();
@@ -94,6 +99,7 @@ public sealed class NotchApp : Application
         // 重复的事要自己翻到下一次。
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
         if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
+        if (confirm is not null && confirm.Fuse.IsHeld != isPointed) confirm.Fuse.IsHeld = isPointed;
         if (due is not null && due.Fuse.IsHeld != isPointed && leaving is null) due.Fuse.IsHeld = isPointed;
         if (!window.IsOpen && leaving is null)
         {
@@ -147,6 +153,7 @@ public sealed class NotchApp : Application
     private void PutAway()
     {
         if (window.IsBusy) return;
+        if (confirm is not null) { isPutAway = true; confirm.Answer(false); return; }
         // 已经勾掉、推迟了，正等着自己收，那就直接收。
         if (due is not null && leaving is null && queue.Current is { } current)
         {
@@ -193,6 +200,8 @@ public sealed class NotchApp : Application
     {
         // 正弹着提醒时先不打断它。
         if (due is not null || isListening) return;
+        // 还没点头又说了一句，前面那个就不改了。
+        Unask();
         thinking.Cancel();
         thinking = new();
         leaving?.Stop();
@@ -285,7 +294,7 @@ public sealed class NotchApp : Application
                 _ => ("出了点问题", "刚才那句还留着"),
             };
             var again = heard;
-            window.Open(Pages.Message(title, detail, ("再试", () =>
+            window.Open(Pages.Message(title, detail, Look.Button(Icon.Again, "再试", () =>
             {
                 leaving?.Stop();
                 leaving = null;
@@ -308,15 +317,22 @@ public sealed class NotchApp : Application
         if (changes.Count > 0 && (before = Save(changes)) is null) return;
 
         if (plan.Changes.Count > 0)
-            Show(Pages.Confirm(plan.Changes, now, () =>
+        {
+            confirm = new ConfirmPage(plan.Changes, now);
+            confirm.Answered += yes =>
             {
-                if (Save(plan.Changes.Select(c => new KeyValuePair<string, Event?>(c.Before.Id, c.After))) is null) return;
-                Next(plan.Changes.All(c => c.After is null) ? "取消了" : "改好了");
-            }, () => Next("没动")), 20);
+                Unask();
+                if (yes && Save(plan.Changes.Select(c => new KeyValuePair<string, Event?>(c.Before.Id, c.After))) is null) return;
+                // 同一句里新记的、要问的接着说。
+                if (before is not null || plan.Question is not null) Rest();
+                else if (yes) Tell(plan.Changes.All(c => c.After is null) ? "取消了" : "改好了");
+                else window.Retract();
+            };
+            window.Open(confirm);
+            desktop.WaitsForAnswer = true;
+        }
         else Rest();
 
-        // 改完以后，同一句里新记的、要问的接着说。
-        void Next(string done) { if (before is null && plan.Question is null) Tell(done); else Rest(); }
         void Rest()
         {
             if (before is not null) ShowSaved(plan.Added, plan.Finished);
@@ -337,6 +353,13 @@ public sealed class NotchApp : Application
                 else ShowSaved([.. added.Where(x => x.Id != e.Id)], [.. finished.Where(x => x.Id != e.Id)]);
             }), plan.Question is not null ? 20 : 4 + 2 * count);
         }
+    }
+
+    /// 不等了，马上把回车和 Esc 还给别的软件。
+    private void Unask()
+    {
+        confirm = null;
+        desktop.WaitsForAnswer = false;
     }
 
     private void Show(Control page, double seconds)
