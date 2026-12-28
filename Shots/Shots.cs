@@ -28,11 +28,16 @@ Card("3c-记了还要问", Pages.Saved([parcel], [], "交材料要几点提醒�
 var today = new Event("z", "去洗鼻子", clock.Date.AddHours(17).AddMinutes(8)) { Kind = Kind.Event };
 Card("3d-要改", new ConfirmPage([new(today, today with { Start = today.Start.AddMinutes(15) })], clock));
 Card("3d2-改名改天", new ConfirmPage([new(parcel, parcel with { Title = "取两个快递", Start = parcel.Start.AddDays(3), Location = "菜鸟驿站" })], clock));
+var agreed = new ConfirmPage([new(parcel, parcel with { Title = "取两个快递", Start = parcel.Start.AddHours(1) })], clock);
+Card("3d3-同意后划掉", agreed, _ => agreed.Answer(true), 400);
+var dropped = new ConfirmPage([new(bank, null)], clock);
+Card("3e2-同意删掉", dropped, _ => dropped.Answer(true), 400);
+Card("3h-改好了的勾", new DonePage(DoneKind.Changed));
 Card("3e-要删", new ConfirmPage([new(bank, null)], clock));
 // 各种小提示。
 (string, string?)[] tips =
 [
-    ("改好了", null), ("撤销了", null), ("取消了", null), ("按住别松", "说完再松手"), ("没听清", "再说一次"),
+    ("按住别松", "说完再松手"), ("没听清", "再说一次"),
     ("还没填密钥", "在菜单里点「设置」"), ("麦克风打不开", "看看有没有插好，或者被别的软件占着"),
     ("收不到声音", "在系统设置里允许 Notch 用麦克风，再说一次"), ("没听到说话", "离近一点再说一次"),
     ("明天几点提醒你买牛奶？", "按住 Ctrl + L 接着说"), ("没听出要记什么", "今天天气真不错啊我们出去走走吧顺便看看那家新开的店到底怎么样，听说排队要排很久，要不还是改天再去"),

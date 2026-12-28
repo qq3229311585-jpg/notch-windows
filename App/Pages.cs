@@ -1,6 +1,9 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Notch.Core;
 
@@ -31,6 +34,38 @@ public sealed class Capsule : Panel, IShaped
 
     public double LeastWidth { get; }
     public bool Wraps { get; }
+
+    private Control? button;
+    private Control[] leaving = [];
+
+    /// 撤销时要动的两样：按钮和它左边的东西。
+    public void Undoable(Control button, params Control[] words) => (this.button, leaving) = (button, words);
+
+    /// 箭头倒转一整圈，字往右退着淡掉。
+    public void Unwind()
+    {
+        if (button is Border { Child: { } arrow })
+        {
+            arrow.RenderTransformOrigin = RelativePoint.Center;
+            _ = Run(arrow, 380, (RotateTransform.AngleProperty, 0, -360));
+        }
+        foreach (var part in leaving) _ = Run(part, 300, (TranslateTransform.XProperty, 0, 18), (OpacityProperty, 1, 0));
+    }
+
+    private static Task Run(Control part, int milliseconds, params (AvaloniaProperty Property, double From, double To)[] changes)
+    {
+        KeyFrame At(double cue)
+        {
+            var frame = new KeyFrame { Cue = new Cue(cue) };
+            foreach (var (property, from, to) in changes) frame.Setters.Add(new Avalonia.Styling.Setter(property, cue == 0 ? from : to));
+            return frame;
+        }
+        return new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(milliseconds), Easing = new CubicEaseOut(), FillMode = FillMode.Forward,
+            Children = { At(0), At(1) },
+        }.RunAsync(part);
+    }
 }
 
 /// 弹窗里每一步长什么样。
@@ -71,6 +106,7 @@ public static class Pages
     public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action<Event> undo)
     {
         var stack = new StackPanel { Spacing = 18 };
+        Capsule? capsule = null;
         var all = added.Concat(finished).ToList();
         // 只有一件、没有要问的，就是一颗两行的药丸。
         var isPill = all.Count == 1 && question is null;
@@ -86,6 +122,7 @@ public static class Pages
             var sign = Sign(e.Kind, isDone);
             var button = Look.Button(Icon.Undo, "撤销", () => undo(e));
             stack.Children.Add(isPill ? Line(sign, words, button) : Look.Row(sign, words, button));
+            if (isPill) (capsule = new Capsule(stack, Narrowest, wraps: false)).Undoable(button, sign, words);
         }
         if (question is not null)
         {
@@ -93,7 +130,7 @@ public static class Pages
             ask.Margin = new Thickness(30, 0, 0, 0); // 跟上面的字对齐
             stack.Children.Add(ask);
         }
-        return isPill ? new Capsule(stack, Narrowest, wraps: false) : stack;
+        return capsule is null ? stack : capsule;
     }
 
     /// 跟到点弹窗一个意思：圆圈是提醒，能勾掉；竖杠是日程，到点就过去。
@@ -113,6 +150,9 @@ public static class Pages
 public sealed class ConfirmPage : StackPanel
 {
     private bool isOver;
+    private readonly Control agree;
+    /// 同意以后要划掉的那些旧字。
+    private readonly List<Sweep> struck = [];
     public FuseLine Fuse { get; } = new(TimeSpan.FromSeconds(15));
     public event Action<bool>? Answered;
 
@@ -124,7 +164,7 @@ public sealed class ConfirmPage : StackPanel
             var words = new StackPanel { Spacing = 6 };
             if (after is null)
             {
-                words.Children.Add(Look.Text($"取消「{before.Title}」？", 16, true));
+                words.Children.Add(Struck(Look.Text($"取消「{before.Title}」？", 16, true), TimeSpan.FromMilliseconds(240)));
                 words.Children.Add(Look.Text(before.When(now), 14, color: Look.Dim));
             }
             else
@@ -140,10 +180,11 @@ public sealed class ConfirmPage : StackPanel
             }
             rows.Children.Add(words);
         }
+        agree = Look.Button(Icon.Enter, "同意，也可以按回车", () => Answer(true), main: true);
         Children.Add(Look.Row(null, rows, new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
-            Children = { Look.Button(Icon.Cross, "不动", () => Answer(false)), Look.Button(Icon.Enter, "同意，也可以按回车", () => Answer(true), main: true) },
+            Children = { Look.Button(Icon.Cross, "不动", () => Answer(false)), agree },
         }));
         Fuse.Margin = new Thickness(0, 16, 0, 0);
         Fuse.Finished += () => Answer(false);
@@ -153,14 +194,14 @@ public sealed class ConfirmPage : StackPanel
     private static string Called(Kind kind) => kind == Kind.Event ? "日程" : "提醒";
 
     /// 旧的划掉，箭头，新的亮着。
-    private static WrapPanel Turn(string? was, string? will, double size)
+    private WrapPanel Turn(string? was, string? will, double size)
     {
         var line = new WrapPanel();
         if (!string.IsNullOrEmpty(was))
         {
             var old = Look.Text(was, size, color: Look.Dim);
             old.TextDecorations = Avalonia.Media.TextDecorations.Strikethrough;
-            line.Children.Add(old);
+            line.Children.Add(Struck(old, TimeSpan.FromMilliseconds(200)));
             var arrow = Look.Text("→", size, color: Look.Dim);
             arrow.Margin = new Thickness(8, 0);
             line.Children.Add(arrow);
@@ -169,11 +210,45 @@ public sealed class ConfirmPage : StackPanel
         return line;
     }
 
+    private Panel Struck(TextBlock text, TimeSpan over)
+    {
+        var sweep = new Sweep(text, over);
+        struck.Add(sweep);
+        return new Panel { HorizontalAlignment = HorizontalAlignment.Left, Children = { text, sweep } };
+    }
+
+    /// 旧字上一道横线从左划到右。
+    private sealed class Sweep(TextBlock text, TimeSpan over) : Moving
+    {
+        private double time = -1;
+
+        protected override bool IsMoving => time >= 0 && time < over.TotalSeconds;
+        protected override void Advance(double seconds) => time += seconds;
+        public void Start() { time = 0; Wake(); }
+
+        public override void Render(Avalonia.Media.DrawingContext c)
+        {
+            if (time < 0) return;
+            var width = text.TextLayout.WidthIncludingTrailingWhitespace * Look.Ease(time / over.TotalSeconds);
+            c.FillRectangle(Look.Tint, new Rect(0, Bounds.Height * 0.54 - 1, width, 2));
+        }
+    }
+
+    /// 同意了：按钮按下去一下，旧的划掉。
+    private async void Press()
+    {
+        foreach (var sweep in struck) sweep.Start();
+        agree.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(0.86)");
+        await Task.Delay(100);
+        agree.RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)");
+    }
+
     public void Answer(bool yes)
     {
         if (isOver) return;
         isOver = true;
         Fuse.IsHeld = true;
+        if (yes) Press();
         Answered?.Invoke(yes);
     }
 }

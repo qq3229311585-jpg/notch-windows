@@ -158,7 +158,7 @@ static class Film
         }
         Playing("药丸-歌停了再收卡片", 5, Sample.Song(), (_, play) =>
         [
-            (1.0, w => w.Open(Pages.Message("改好了"))),
+            (1.0, w => w.Open(Pages.Message("没听清", "再说一次"))),
             (2.0, _ => play(null)),
             (3.5, w => w.Retract()),
         ]);
@@ -166,6 +166,58 @@ static class Film
         [
             (1.5, w => { for (var i = 0; i < 6; i++) w.MouseWheel(new(w.Width / 2, 16), new(0, -0.16)); }),
         ]);
+
+        // 做完了不写字。照 Program 里的节拍演：按下，过一会儿换成小药丸，走完收走。
+        {
+            var at = new Event("z", "去洗鼻子", Sample.Now.Date.AddHours(17).AddMinutes(8)) { Kind = Kind.Event };
+            var other = new Event("y", "取快递", Sample.Now.Date.AddDays(1).AddHours(17));
+            void Wrap(NotchWindow w, DoneKind kind)
+            {
+                var done = new DonePage(kind);
+                done.Finished += () => { if (w.Page == done) w.Retract(); };
+                w.Open(done);
+            }
+            foreach (var (name, changes, kind) in new (string, Change[], DoneKind)[]
+            {
+                ("做完-改好了", [new(at, at with { Start = at.Start.AddMinutes(15) })], DoneKind.Changed),
+                ("做完-取消了", [new(at, null), new(other, null)], DoneKind.Removed),
+            })
+            {
+                var confirm = new ConfirmPage(changes, Sample.Now);
+                Playing(name, 3.6, Sample.Song(), (_, _) =>
+                [
+                    (0.4, w => w.Open(confirm)),
+                    (1.2, _ => confirm.Answer(true)),
+                    (1.56, w => Wrap(w, kind)),
+                ]);
+            }
+            {
+                Control page = null!;
+                page = Pages.Saved([other with { Location = "菜鸟驿站" }], [], null, Sample.Now, _ => ((Capsule)page).Unwind());
+                Playing("做完-撤销了", 3, Sample.Song(), (_, _) =>
+                [
+                    (0.4, w => w.Open(page)),
+                    (1.2, w =>
+                    {
+                        var button = page.GetVisualDescendants().OfType<Border>().First(b => Avalonia.Automation.AutomationProperties.GetName(b) == "撤销");
+                        var point = button.TranslatePoint(new(16, 16), w)!.Value;
+                        w.MouseDown(point, MouseButton.Left);
+                        w.MouseUp(point, MouseButton.Left);
+                    }),
+                    (1.52, w => Wrap(w, DoneKind.Undone)),
+                ]);
+            }
+            {
+                var confirm = new ConfirmPage([new(at, at with { Start = at.Start.AddMinutes(15) })], Sample.Now);
+                Playing("做完-半路说话", 3.6, Sample.Song(), (_, _) =>
+                [
+                    (0.4, w => w.Open(confirm)),
+                    (1.2, _ => confirm.Answer(true)),
+                    (1.56, w => Wrap(w, DoneKind.Changed)),
+                    (2.0, w => w.Open(Pages.Listening(out _))),
+                ]);
+            }
+        }
 
         // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算；提醒和清单横着滑归页面。
         void CheckSwipe()
@@ -233,6 +285,17 @@ static class Film
                 Scroll(0, y, 8);
                 Check(name, (sideways, lists, cards), (0, 1, 1));
             }
+            floating.Retract();
+            floating.Pill = new(PillState.Playing, false, Sample.Song());
+            for (var i = 0; i < 20; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+            var opened = 0;
+            floating.PillOpened += () => opened++;
+            var middle = new Avalonia.Point(floating.Width / 2, 16);
+            floating.MouseDown(middle, MouseButton.Left);
+            floating.MouseUp(middle, MouseButton.Left);
+            Check("点药丸马上打开", opened, 1);
+            Scroll(0, 0.16, 8);
+            Check("药丸上往下拉打开", opened, 2);
             floating.Hide();
             window.Hide();
         }

@@ -43,8 +43,8 @@ public sealed class NotchApp : Application
     private PlayerPage? player;
     private readonly Pill pill = new();
     private DispatcherTimer? leaving;
-    private bool isPeeking, isListening, isPutAway;
-    private DateTime? pointedSince, leftSince;
+    private bool isPeeking, isListening, wasOpen;
+    private readonly Hover hover = new();
     /// 正在听懂的这一句。又按一次就作废，不会两句都记上。
     private CancellationTokenSource thinking = new();
     private Agenda agenda = null!;
@@ -91,9 +91,14 @@ public sealed class NotchApp : Application
         window.PillSwiped += () =>
         {
             pill.Dismiss();
-            isPutAway = true;
-            pointedSince = null;
+            hover.Block();
             UpdatePill();
+        };
+        window.PillOpened += () =>
+        {
+            if (due is not null || leaving is not null) return;
+            isPeeking = true;
+            Peek();
         };
         desktop.Answered += yes => confirm?.Answer(yes);
         desktop.TalkStarted += Listen;
@@ -146,6 +151,9 @@ public sealed class NotchApp : Application
     {
         UpdatePill();
         var isPointed = window.IsPointed(desktop.Cursor) || window.IsDragging;
+        // 提醒收走、上滑收起以后，鼠标还停在那不能接着弹一个出来。
+        if (wasOpen && !window.IsOpen) hover.Block();
+        wasOpen = window.IsOpen;
         // 重复的事要自己翻到下一次。
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
         if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
@@ -160,15 +168,14 @@ public sealed class NotchApp : Application
             var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && media?.IsPlaying != true);
             if (queue.Tick(DateTimeOffset.Now, around) is { } reminder) { ShowDue(reminder); return; }
             // 停一下才下来，路过不算。
-            pointedSince = isPointed ? pointedSince ?? DateTime.UtcNow : null;
-            // 刚滑上去收起来的，鼠标还在那也不马上又下来。
-            if (!isPointed) isPutAway = false;
-            if (!isPutAway && DateTime.UtcNow - pointedSince > Dwell && !around.IsFullscreen) { isPeeking = true; Peek(); }
+            if (hover.ShouldOpen(isPointed, window.HasPill, DateTimeOffset.Now) && !around.IsFullscreen) { isPeeking = true; Peek(); }
         }
-        else if (isPeeking)
+        else if (isPeeking && hover.ShouldClose(isPointed, DateTimeOffset.Now))
         {
-            leftSince = isPointed ? null : leftSince ?? DateTime.UtcNow;
-            if (DateTime.UtcNow - leftSince > Dwell) { isPeeking = false; pointedSince = leftSince = null; window.Retract(); }
+            isPeeking = false;
+            window.Retract();
+            // 自己离开才收的，正缩着鼠标回来就接着长。
+            wasOpen = false;
         }
     }
 
@@ -251,7 +258,7 @@ public sealed class NotchApp : Application
     private void PutAway()
     {
         if (window.IsBusy) return;
-        if (confirm is not null) { isPutAway = true; confirm.Answer(false); return; }
+        if (confirm is not null) { confirm.Answer(false); return; }
         // 已经勾掉、推迟了，正等着自己收，那就直接收。
         if (due is not null && leaving is null && queue.Current is { } current)
         {
@@ -264,8 +271,6 @@ public sealed class NotchApp : Application
         due = null;
         asked = null;
         isPeeking = false;
-        isPutAway = true;
-        pointedSince = leftSince = null;
         window.Retract();
     }
 
@@ -423,7 +428,7 @@ public sealed class NotchApp : Application
                 if (yes && Save(plan.Changes.Select(c => new KeyValuePair<string, Event?>(c.Before.Id, c.After))) is null) return;
                 // 同一句里新记的、要问的接着说。
                 if (before is not null || plan.Question is not null) Rest();
-                else if (yes) Tell(plan.Changes.All(c => c.After is null) ? "取消了" : "改好了");
+                else if (yes) Wrap(plan.Changes.All(c => c.After is null) ? DoneKind.Removed : DoneKind.Changed, 0.36);
                 else window.Retract();
             };
             window.Open(confirm);
@@ -442,15 +447,37 @@ public sealed class NotchApp : Application
         void ShowSaved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished)
         {
             var count = added.Count + finished.Count;
-            Show(Pages.Saved(added, finished, plan.Question, now, e =>
+            Control? page = null;
+            Show(page = Pages.Saved(added, finished, plan.Question, now, e =>
             {
                 if (count == 1) asked = null;
                 if (Save([new(e.Id, before![e.Id])]) is null) return;
                 // 撤了一件，剩下的还留着给他看。
-                if (count == 1) Tell("撤销了");
+                if (count == 1)
+                {
+                    (page as Capsule)?.Unwind();
+                    Wrap(DoneKind.Undone, 0.32);
+                }
                 else ShowSaved([.. added.Where(x => x.Id != e.Id)], [.. finished.Where(x => x.Id != e.Id)]);
             }), plan.Question is not null ? 20 : 4 + 2 * count);
         }
+    }
+
+    /// 做完了不写字：等上一页的动作走一下，缩成小药丸打个勾或者缩没，然后收走。鼠标停着也不等。
+    private void Wrap(DoneKind kind, double after)
+    {
+        leaving?.Stop();
+        leaving = new DispatcherTimer { Interval = TimeSpan.FromSeconds(after) };
+        leaving.Tick += (_, _) =>
+        {
+            leaving?.Stop();
+            leaving = null;
+            var done = new DonePage(kind);
+            done.Checked += () => { if (window.Page == done) Ring(Chime.Done); };
+            done.Finished += () => { if (window.Page == done) window.Retract(); };
+            window.Open(done);
+        };
+        leaving.Start();
     }
 
     /// 不等了，马上把回车和 Esc 还给别的软件。

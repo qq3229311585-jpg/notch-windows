@@ -49,6 +49,13 @@ public sealed class NotchWindow : Window
     public bool IsOpen { get; private set; }
     /// 正在听或者正在查。
     public bool IsBusy => host.Child is Voice;
+    /// 正开着的那一页。
+    public Control? Page => IsOpen ? host.Child : null;
+    /// 药丸正露着，点它、往下拉都能打开。
+    public bool HasPill => !IsOpen && !isLeaving && IsVisible && notch.Height == 0 && rest.State != PillState.Hidden;
+    /// 在药丸上点了一下，或者往下拉。
+    public event Action? PillOpened;
+    private bool isPressed;
     /// 进度条拖着的时候鼠标常会滑出去。
     public bool IsDragging => IsOpen && host.Child is PlayerPage { IsDragging: true };
     /// 药丸里的东西正在按时重画。查的时候用。
@@ -102,6 +109,9 @@ public sealed class NotchWindow : Window
             // 用系统记的时间：软件卡一下时几下会一起到，照收到的时间算会认错。
             Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp), desktop.Touch);
         };
+        // 按下时还是药丸才算点药丸，免得点掉卡片的那一下接着又打开。
+        PointerPressed += (_, _) => isPressed = HasPill;
+        PointerReleased += (_, _) => { if (isPressed && HasPill) PillOpened?.Invoke(); isPressed = false; };
         desktop.TouchEnded += () => (host.Child as ITurnable)?.Release();
         SizeChanged += (_, _) => Place();
     }
@@ -193,6 +203,7 @@ public sealed class NotchWindow : Window
         swiped = Math.Min(0, swiped + delta.Y);
         pulled = Math.Max(0, pulled + delta.Y);
         if (!isWheel && pulled > SwipeLength && page is IPullable pullable) { isUsed = true; pullable.Pull(); return; }
+        if (!isWheel && pulled > SwipeLength && HasPill) { isUsed = true; PillOpened?.Invoke(); return; }
         if (swiped > -SwipeLength) return;
         if (IsOpen) { isUsed = true; SwipedUp?.Invoke(); }
         else if (notch.Height == 0 && rest.State is PillState.Playing or PillState.Paused) { isUsed = true; PillSwiped?.Invoke(); }
@@ -224,7 +235,7 @@ public sealed class NotchWindow : Window
         var isThere = IsVisible;
         var isArriving = !grows && (!isThere || isLeaving);
         // 换成别的内容：旧的先淡掉。圆点交给卡片那一下有它自己的动画。
-        if (old != page && before is null && isThere) Ghost();
+        if (old != page && before is null && isThere) Ghost(page is DonePage ? Fade + TimeSpan.FromMilliseconds(20) : Fade);
         host.Child = page;
         var (size, radius) = Measured(page);
         var top = host.Padding.Top;
@@ -250,7 +261,9 @@ public sealed class NotchWindow : Window
             // 横坐标照中线算，跟留白多少无关。
             if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point((OpenWidth - before.Width) / 2, beadTop),
                 before.Bead.Radius, line, size.Width - (isPill ? 36 : Side * 2), floor: size.Height, isPill);
-            if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : 60));
+            // 圆点和勾自己会动，不用浮上来。
+            if (page is DonePage) page.Opacity = 1;
+            else if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : 60));
         }
         if (isArriving) Enter();
         else if (grows) Reveal();
@@ -270,7 +283,7 @@ public sealed class NotchWindow : Window
     }
 
     /// 旧页面原地淡掉。
-    private void Ghost()
+    private void Ghost(TimeSpan over)
     {
         var old = host.Child;
         if (old is null) return;
@@ -279,13 +292,21 @@ public sealed class NotchWindow : Window
         (gone.Width, gone.Padding, gone.Child) = (host.Width, host.Padding, old);
         gone.Transitions = null;
         gone.Opacity = 1;
-        Dim(gone, 0, (int)Fade.TotalMilliseconds, 0);
-        After(Fade + TimeSpan.FromMilliseconds(30), () => { if (gone.Child == old) gone.Child = null; });
+        Dim(gone, 0, (int)over.TotalMilliseconds, 0);
+        After(over + TimeSpan.FromMilliseconds(30), () => { if (gone.Child == old) gone.Child = null; });
     }
 
     /// 页面放进去有多大。内容少的是药丸，宽跟着字走；别的是卡片。
     private (Size, double Radius) Measured(Control page)
     {
+        if (page is DonePage done)
+        {
+            var size = notch.Height > 0 ? new Size(notch.Width + 36, notch.Height + done.Height) : new Size(done.Width, done.Height);
+            host.Width = size.Width;
+            host.Padding = new Thickness(0, size.Height - done.Height, 0, 0);
+            host.Measure(size);
+            return (size, notch.Height > 0 ? 24 : size.Height / 2);
+        }
         if (page is IShaped shaped && notch.Height == 0)
         {
             host.Padding = default;
@@ -367,7 +388,7 @@ public sealed class NotchWindow : Window
         handover.Stop();
         if (notch.Height == 0 && rest.State == PillState.Hidden) { flight.Land(); Leave(); return; }
         // 字先淡掉，黑块同时缩回刘海或者药丸；还没缩到的地方裁掉。
-        Ghost();
+        Ghost(Fade);
         host.Padding = default;
         if (notch.Height > 0) shape.Resize(notch, NotchRadius, animated: true);
         else
