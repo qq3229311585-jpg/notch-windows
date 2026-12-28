@@ -263,7 +263,8 @@ public sealed class NotchWindow : Window
                 before.Bead.Radius, line, size.Width - (isPill ? 36 : Side * 2), floor: size.Height, isPill);
             // 圆点和勾自己会动，不用浮上来。
             if (page is DonePage) page.Opacity = 1;
-            else if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : 60));
+            // 换下来的也是圆点时接着画，别的换成圆点照样等黑块长一下，不然会切掉一截。
+            else if (page is not Voice || before is null) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? isPill ? 800 : 560 : 60));
         }
         if (isArriving) Enter();
         else if (grows) Reveal();
@@ -343,6 +344,9 @@ public sealed class NotchWindow : Window
     private void Reshape(Control page)
     {
         if (!IsOpen || host.Child != page) return;
+        // 里面刚变高，排版还没跟上，量之前先作废旧的。
+        page.InvalidateMeasure();
+        host.InvalidateMeasure();
         var (size, radius) = Measured(page);
         shape.Resize(size, radius, animated: true, isTweak: true);
     }

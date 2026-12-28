@@ -15,8 +15,11 @@ public sealed class WindowsMedia : IMediaWatcher
     /// 每个软件上次读到的。同一首的封面不重读，给出去的也就是同一份。
     private readonly Dictionary<string, MediaSession> lastRead = [];
 
-    /// 刚换歌的软件，这几个的封面要重新读，不沿用。
-    private readonly HashSet<string> stale = [];
+    /// 这个软件的封面要重新读，不沿用。
+    private string? stale;
+    /// 现在显示的是哪首；换过几次歌，过时的重读就不做了。
+    private (string?, string?) playing;
+    private int song;
 
     public event Action<MediaSession?>? Changed;
 
@@ -29,12 +32,13 @@ public sealed class WindowsMedia : IMediaWatcher
 
     private async void OnSession(GlobalSystemMediaTransportControlsSession session, object args) => await RefreshAsync();
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(string? fresh = null)
     {
         if (manager is null) return;
         await gate.WaitAsync();
         try
         {
+            stale = fresh;
             foreach (var old in watched)
             {
                 old.PlaybackInfoChanged -= OnSession;
@@ -53,7 +57,16 @@ public sealed class WindowsMedia : IMediaWatcher
                 if (await ReadAsync(session) is { } media) found.Add(media);
             }
             // 同一个软件报了几份，留正在放的那份。
-            Changed?.Invoke(picker.Update([.. found.GroupBy(m => m.App).Select(g => g.OrderByDescending(m => m.IsPlaying).First())]));
+            var shown = picker.Update([.. found.GroupBy(m => m.App).Select(g => g.OrderByDescending(m => m.IsPlaying).First())]);
+            Changed?.Invoke(shown);
+            // 图常常比歌名晚到一步，换歌时读到的可能还是上一首的，过一会儿再读两次。
+            // 只看显示着的这首：一个软件报了几份时，按每份来会读个没完。
+            if (playing != (shown?.App, shown?.Title))
+            {
+                playing = (shown?.App, shown?.Title);
+                song++;
+                if (shown is not null) _ = RereadAsync(shown.App, song);
+            }
         }
         catch (Exception e)
         {
@@ -79,13 +92,10 @@ public sealed class WindowsMedia : IMediaWatcher
             string app = session.SourceAppUserModelId, title = about.Title ?? "", artist = about.Artist ?? "";
             var had = lastRead.GetValueOrDefault(app);
             var isSame = (had?.Title, had?.Artist) == (title, artist);
-            var isStale = stale.Remove(app);
-            var cover = isSame && !isStale ? had?.Cover : null;
+            var cover = isSame && app != stale ? had?.Cover : null;
             cover ??= await ReadCoverAsync(about.Thumbnail);
             // 图没变就还用原来那份，比较时才不会当成换了。
             if (cover is not null && had?.Cover is { } old && old.AsSpan().SequenceEqual(cover)) cover = old;
-            // 图常常比歌名晚到一步，换歌时读到的可能还是上一首的，过一会儿再读两次。
-            if (!isSame) _ = RereadAsync(app);
             // 有的软件不填量的时间，拿到的是几百年前。
             var now = DateTimeOffset.Now;
             var at = line.LastUpdatedTime;
@@ -105,15 +115,14 @@ public sealed class WindowsMedia : IMediaWatcher
         catch (Exception) { return null; }
     }
 
-    private async Task RereadAsync(string app)
+    private async Task RereadAsync(string app, int which)
     {
         foreach (var wait in new[] { 500, 1000 })
         {
             await Task.Delay(wait);
-            await gate.WaitAsync();
-            stale.Add(app);
-            gate.Release();
-            await RefreshAsync();
+            // 又换歌了。
+            if (which != song) return;
+            await RefreshAsync(app);
         }
     }
 

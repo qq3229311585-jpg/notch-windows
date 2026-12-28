@@ -164,7 +164,8 @@ public sealed class ConfirmPage : StackPanel
             var words = new StackPanel { Spacing = 6 };
             if (after is null)
             {
-                words.Children.Add(Struck(Look.Text($"取消「{before.Title}」？", 16, true), TimeSpan.FromMilliseconds(240)));
+                // 只划名字。
+                words.Children.Add(Struck(Look.Text($"取消「{before.Title}」？", 16, true), TimeSpan.FromMilliseconds(240), 3, before.Title.Length));
                 words.Children.Add(Look.Text(before.When(now), 14, color: Look.Dim));
             }
             else
@@ -210,15 +211,16 @@ public sealed class ConfirmPage : StackPanel
         return line;
     }
 
-    private Panel Struck(TextBlock text, TimeSpan over)
+    /// start、length 是划哪几个字，不给就整段划。
+    private Panel Struck(TextBlock text, TimeSpan over, int start = 0, int? length = null)
     {
-        var sweep = new Sweep(text, over);
+        var sweep = new Sweep(text, over, start, length ?? text.Text!.Length);
         struck.Add(sweep);
         return new Panel { HorizontalAlignment = HorizontalAlignment.Left, Children = { text, sweep } };
     }
 
     /// 旧字上一道横线从左划到右。
-    private sealed class Sweep(TextBlock text, TimeSpan over) : Moving
+    private sealed class Sweep(TextBlock text, TimeSpan over, int start, int length) : Moving
     {
         private double time = -1;
 
@@ -229,8 +231,15 @@ public sealed class ConfirmPage : StackPanel
         public override void Render(Avalonia.Media.DrawingContext c)
         {
             if (time < 0) return;
-            var width = text.TextLayout.WidthIncludingTrailingWhitespace * Look.Ease(time / over.TotalSeconds);
-            c.FillRectangle(Look.Tint, new Rect(0, Bounds.Height * 0.54 - 1, width, 2));
+            // 名字长了会换行，一行一段接着划。
+            var parts = text.TextLayout.HitTestTextRange(start, length).ToList();
+            var left = parts.Sum(p => p.Width) * Look.Ease(time / over.TotalSeconds);
+            foreach (var part in parts)
+            {
+                if (left <= 0) break;
+                c.FillRectangle(Look.Tint, new Rect(part.X, part.Y + part.Height * 0.54 - 1, Math.Min(left, part.Width), 2));
+                left -= part.Width;
+            }
         }
     }
 
@@ -303,7 +312,8 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         }
         // 窄了刻度摆不开。
         LeastWidth = 300;
-        Fuse = ruler = new Ruler { Margin = new Thickness(57, 12, 0, 0) };
+        // 靠上摆：收起来时外面那层高是 0，居中的话刻度会往上跳。
+        Fuse = ruler = new Ruler { Margin = new Thickness(57, 12, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         Fuse.Moved += left => tile.Remaining = left;
         fold = new Border { Height = 0, Child = ruler };
         Children.Add(fold);
