@@ -194,6 +194,15 @@ public sealed class CheckTile : Moving
     protected override void Advance(double seconds) => time += seconds;
     public void Fill() { time = 0; Wake(); }
 
+    /// 圆圈自己就是倒计时：还剩几成。
+    public double Remaining
+    {
+        set { remaining = value; InvalidateVisual(); }
+    }
+
+    private double remaining = 1;
+    private static readonly IBrush Faint = new SolidColorBrush(Color.FromArgb(64, 176, 204, 255));
+
     public override void Render(DrawingContext c)
     {
         c.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
@@ -203,7 +212,9 @@ public sealed class CheckTile : Moving
         c.DrawRectangle(null, new Pen(fill > 0 ? Look.Tint : Look.Line), Box, 6, 6);
         var center = new Point(34, 24);
         c.DrawEllipse(Brushes.Black, null, center, 11, 11);
-        c.DrawEllipse(time < 0 ? null : Look.Tint, new Pen(Look.Tint, 2), center, 8, 8);
+        if (time >= 0) { c.DrawEllipse(Look.Tint, new Pen(Look.Tint, 2), center, 8, 8); return; }
+        c.DrawEllipse(null, new Pen(Faint, 2), center, 8, 8);
+        Ring.Draw(c, center, 8, remaining);
     }
 }
 
@@ -247,13 +258,15 @@ public sealed class StrikeText : Moving
     }
 }
 
-/// 慢慢收完的线。鼠标放上去就停住。
+/// 慢慢收完的线。鼠标放上去就停住。提醒那边只用它数时间，画在圆圈上。
 public class FuseLine : Moving
 {
     private readonly double length;
     private double left;
     private bool isHeld;
     public event Action? Finished;
+    /// 每走一点说一声还剩几成。
+    public event Action<double>? Moved;
 
     public FuseLine(TimeSpan length)
     {
@@ -275,6 +288,7 @@ public class FuseLine : Moving
     {
         if (isHeld || left <= 0) return;
         left -= seconds;
+        Moved?.Invoke(Remaining);
         if (left <= 0) Dispatcher.UIThread.Post(() => Finished?.Invoke());
     }
 
@@ -285,7 +299,7 @@ public class FuseLine : Moving
     }
 }
 
-/// 提醒下面那条线：平时是倒计时；鼠标进来变成刻度，两指左右滑选推迟多久。
+/// 提醒的刻度：鼠标进来才露出来，两指左右滑选推迟多久。倒计时也在这里数，画在圆圈上。
 public sealed class Ruler : FuseLine
 {
     private const double Morph = 0.18, Hop = 0.26, Glow = 0.32;
@@ -304,7 +318,8 @@ public sealed class Ruler : FuseLine
 
     public Ruler() : base(ReminderQueue.Stay)
     {
-        Transitions = [Look.Glide(HeightProperty, 220)];
+        Height = 30;
+        IsHitTestVisible = false;
         dial.Stepped += index =>
         {
             (from, to, hop, glow, pull) = (Position, index, 0, 0, 0);
@@ -320,6 +335,8 @@ public sealed class Ruler : FuseLine
     }
 
     public bool IsPending => dial.IsPending;
+    /// 刻度露出来了、收回去了。
+    public event Action? Morphed;
 
     public bool IsRuler
     {
@@ -328,7 +345,8 @@ public sealed class Ruler : FuseLine
         {
             if (isRuler == value) return;
             isRuler = value;
-            Height = value ? 30 : 2;
+            IsHitTestVisible = value;
+            Morphed?.Invoke();
             Cursor = value ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
             Wake();
         }
@@ -385,9 +403,6 @@ public sealed class Ruler : FuseLine
     {
         c.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         var t = Look.Ease(shown);
-        var fuse = Bounds.Width * Remaining;
-        using (c.PushOpacity(1 - t))
-            if (fuse > 0.5) c.DrawRectangle(Look.Tint, null, new Rect(0, 0, fuse, 2), 1, 1);
         if (t <= 0) return;
 
         using var unit = Words(" 分钟", Look.Dim);
@@ -524,10 +539,14 @@ public sealed class Handover : Moving
     protected override bool IsMoving => time < Length;
     protected override void Advance(double seconds) => time += seconds;
 
-    /// line 是横线最后停的高度，floor 是卡片的底。
-    public void Play(Motion motion, Point from, double radius, double line, double floor)
+    private double length, fade, fading;
+
+    /// line 是横线最后停的高度，length 是横线拉多长，floor 是卡片的底。
+    public void Play(Motion motion, Point from, double radius, double line, double length, double floor, bool isPill)
     {
-        (this.motion, this.from, this.radius, this.line, this.floor) = (motion, from, radius, line, floor);
+        // 落在药丸正中间的要早点淡掉，字马上就浮上来。
+        (fade, fading) = isPill ? (0.55, 0.3) : (0.75, 0.45);
+        (this.motion, this.from, this.radius, this.line, this.length, this.floor) = (motion, from, radius, line, length, floor);
         time = 0;
         Wake();
     }
@@ -548,10 +567,10 @@ public sealed class Handover : Moving
         }
         // 圆点往两边拉成一条线，升上去，再淡掉。
         var wide = Smooth(time / 0.55);
-        var width = radius * 2 + (NotchWindow.OpenWidth - NotchWindow.Side * 2 - radius * 2) * wide;
+        var width = radius * 2 + (length - radius * 2) * wide;
         var height = radius * 2 + (2 - radius * 2) * wide;
         var up = from.Y + (line - from.Y) * Smooth((time - 0.18) / 0.42);
-        using (c.PushOpacity(1 - Smooth((time - 0.75) / 0.45)))
+        using (c.PushOpacity(1 - Smooth((time - fade) / fading)))
             c.DrawRectangle(Look.Tint, null, new Rect(from.X - width / 2, up - height / 2, width, height), height / 2, height / 2);
     }
 }

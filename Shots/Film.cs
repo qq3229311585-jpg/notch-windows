@@ -118,7 +118,14 @@ static class Film
         ]);
         {
             var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
-            Playing("药丸-播放器", 8, Sample.Song(), (window, _) =>
+            // 提醒药丸 → 鼠标进来长出刻度 → 离开缩回去 → 走完收走。走完要等二十秒。
+        {
+            var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
+            var window = default(NotchWindow);
+            due.Fuse.Finished += () => window!.Retract();
+            Take("提醒药丸", default, 23, w => (window = w).Open(due), [(1.5, _ => due.IsPointed = true), (3.5, _ => due.IsPointed = false)]);
+        }
+        Playing("药丸-播放器", 8, Sample.Song(), (window, _) =>
             {
                 PlayerPage page = null!;
                 page = new PlayerPage(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
