@@ -121,8 +121,8 @@ public sealed class NotchWindow : Window
         feeler.Tick += (_, _) => Feel();
         PointerMoved += (_, _) => Feel();
         // 接上、拔掉屏幕，改了分辨率。
-        Screens.Changed += (_, _) => { Log.Note("屏幕变了"); Place(); };
-        ScalingChanged += (_, _) => { Log.Note($"缩放变成 {RenderScaling}"); Place(); };
+        Screens.Changed += (_, _) => { Log.Note("屏幕变了"); Place(); Hold(); };
+        ScalingChanged += (_, _) => { Log.Note($"缩放变成 {RenderScaling}"); Place(); Hold(); };
         PointerWheelChanged += (_, e) =>
         {
             e.Handled = true;
@@ -551,10 +551,12 @@ public sealed class NotchWindow : Window
     {
         // 先挪到位再露出来，不然会在别处闪一下。
         Place();
+        Hold();
         if (!IsVisible) { Show(); Log.Note($"露出窗口；{desktop.Describe(this)}"); }
         if (!isPrepared) desktop.Prepare(this);
         isPrepared = true;
         Place();
+        Hold();
         if (isFixed) { feeler.Start(); Feel(); }
     }
 
@@ -566,6 +568,13 @@ public sealed class NotchWindow : Window
         var top = desktop.Top;
         var to = new PixelPoint(screen.Bounds.X + (ScreenWidth(screen) - (int)(Width * scale)) / 2, screen.Bounds.Y + (int)(top * scale));
         if (Position != to) Position = to;
+    }
+
+    private void Hold()
+    {
+        if (!isFixed || Screens.Primary is not { } screen) return;
+        var (width, height) = ((int)(Canvas.Width * screen.Scaling), (int)(Canvas.Height * screen.Scaling));
+        desktop.Hold(this, new(screen.Bounds.X + (screen.Bounds.Width - width) / 2, screen.Bounds.Y, width, height));
     }
 
     private static int ScreenWidth(Avalonia.Platform.Screen screen) => screen.Bounds.Width;

@@ -6,8 +6,8 @@
 万一屏幕顶上出现一大块黑的、去不掉：右键小图标退出，再在这个文件夹里打开 PowerShell，输入
   .\Notch.exe --old-window
 
-取日志（在这个文件夹里打开 PowerShell。软件不用关）
-  Start-Process .\Notch.exe -ArgumentList '--log --last 5' -Wait
+取日志（软件开着，在哪个文件夹打开 PowerShell 都行）
+  Start-Process (Get-Process Notch).Path -ArgumentList '--log --last 5' -Wait
   Get-Content "$env:APPDATA\Notch\log-out.txt" -Encoding UTF8
 把 --last 5 换成下面这些，可以一起用：
   --last 5                       最近 5 分钟

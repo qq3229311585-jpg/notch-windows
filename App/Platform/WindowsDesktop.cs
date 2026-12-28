@@ -28,6 +28,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(nint window);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsZoomed(nint window);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out RECT rect);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     [LibraryImport("user32")] private static partial uint GetWindowThreadProcessId(nint window, out uint process);
     [LibraryImport("user32", EntryPoint = "GetClassNameW")] private static partial int GetClassName(nint window, char* name, int length);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetLayeredWindowAttributes(nint window, uint key, byte alpha, uint flags);
@@ -191,14 +192,12 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
             seen.Clear();
             EnumWindows(&OnWindow, 0);
             var at = Fullscreen.Find(info.Screen.Area, info.Work.Area, [.. seen.Select(s => s.Pane)]);
-            var now = at < 0 ? "" : Name(seen[at].Window) + $" {seen[at].Pane}";
-            if (now != blocker)
-            {
-                _ = SHQueryUserNotificationState(out var state);
-                Log.Note(at < 0 ? $"主屏幕没有全屏（系统说 {state}）" : $"主屏幕被全屏占着：{now}（系统说 {state}）");
-            }
+            // 2 全屏软件，3 全屏游戏，4 正在投影演示。两边都说有才算：有的软件盖着一整块看不见的窗口，光看大小会认错。
+            var isAnywhere = SHQueryUserNotificationState(out var state) == 0 && state is 2 or 3 or 4;
+            var now = $"系统说 {state}，主屏幕上{(at < 0 ? "没有" : $"是 {Name(seen[at].Window)} {seen[at].Pane}")}";
+            if (now != blocker) Log.Note($"全屏：{now}");
             blocker = now;
-            return isFullscreen = at >= 0;
+            return isFullscreen = isAnywhere && at >= 0;
         }
     }
 
@@ -265,6 +264,16 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         SetWindowLongPtr(handle.Handle, ExStyle, next);
         // 刚加上 Layered 时要说一声不透明，不然整个窗口都不显示。
         if ((next & Layered) != 0 && (was & Layered) == 0) SetLayeredWindowAttributes(handle.Handle, 0, 255, 2);
+    }
+
+    public void Hold(Window window, Avalonia.PixelRect to)
+    {
+        const uint noOrder = 4, noActivate = 0x10;
+        if (window.TryGetPlatformHandle() is not { } handle || !GetWindowRect(handle.Handle, out var rect)) return;
+        var (width, height) = (rect.Right - rect.Left, rect.Bottom - rect.Top);
+        if ((rect.Left, rect.Top) == (to.X, to.Y) && Math.Abs(width - to.Width) <= 1 && Math.Abs(height - to.Height) <= 1) return;
+        Log.Note($"窗口不对，挪正：{rect.Area} → {to}");
+        SetWindowPos(handle.Handle, 0, to.X, to.Y, to.Width, to.Height, noOrder | noActivate);
     }
 
     public string Describe(Window window)

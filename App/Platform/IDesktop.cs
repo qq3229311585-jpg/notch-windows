@@ -39,6 +39,8 @@ public interface IDesktop : IDisposable
     /// Windows 上改窗口的大小和位置是两步，居中的东西会歪一下、闪一下。
     bool CanPassClicks(Window window) => false;
     void PassClicks(Window window, bool passes) { }
+    /// 固定大小的窗口该在哪、多大。两块屏幕缩放不一样时，框架算的会是另一块屏幕的。
+    void Hold(Window window, Avalonia.PixelRect to) { }
     /// 系统眼里这个窗口现在什么样，写进日志。
     string Describe(Window window) => "";
 }
