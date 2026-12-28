@@ -1,4 +1,4 @@
-// 用真的窗口代码把「说话 → 转圈 → 出卡片」录成一张张图。用法：dotnet run --project Shots -- 输出文件夹 动效
+// 用真的窗口代码把几段动画录成一张张图。用法：dotnet run --project Shots -- 输出文件夹 动效 [名字]
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -11,53 +11,104 @@ using Notch.Platform;
 
 static class Film
 {
-    public static void Record(string folder)
+    /// only 有的话只录名字一样的那一段，几段可以同时录。
+    public static void Record(string folder, string? only)
     {
-        CheckSwipe();
+        if (only is null) CheckSwipe();
         var now = DateTime.Now;
         var tomorrow = now.Date.AddDays(1);
         var parcel = new Event("a", "取快递", tomorrow.AddHours(15)) { Location = "菜鸟驿站" };
         var meeting = new Event("b", "去科技馆开会", tomorrow.AddHours(33)) { Kind = Kind.Event, Location = "科技馆" };
-        Take("下坠", Motion.Drop, Pages.Saved([meeting], [], "交材料要几点提醒你？", now, _ => { }));
+        Spoken("下坠", Motion.Drop, Pages.Saved([meeting], [], "交材料要几点提醒你？", now, _ => { }));
+        Spoken("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, _ => { }), new(179, 32));
+        Spoken("Mac-两件", Motion.Dot, Pages.Saved([parcel, meeting], [], null, now, _ => { }), new(179, 32));
 
-        Take("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, _ => { }), new(179, 32));
+        foreach (var (name, notch) in new[] { ("刻度", new Avalonia.Size(179, 32)), ("刻度-Windows", default) })
+        {
+            var due = new DuePage(new("a", "取快递", DateTimeOffset.Now, "菜鸟驿站"), DateTimeOffset.Now);
+            // 鼠标进来，往右滑两格带一点惯性，松手。
+            var script = new List<(double, Action<NotchWindow>)> { (0.8, _ => due.IsPointed = true) };
+            double[] swipe = [0.1, 0.15, 0.2, 0.2, 0.15, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.12, 0.08, 0.05, 0.03];
+            for (var i = 0; i < swipe.Length; i++)
+            {
+                var x = swipe[i];
+                script.Add((1.5 + i * 0.06, w => w.MouseWheel(new(180, 60), new(x, 0))));
+            }
+            Take(name, notch, 3.8, w => w.Open(due), script);
+        }
 
-        // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算。
+        var agenda = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
+        foreach (var (name, notch) in new[] { ("换天", new Avalonia.Size(179, 32)), ("换天-Windows", default) })
+        {
+            var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
+            var script = new List<(double, Action<NotchWindow>)>();
+            // 手指往左两下到后天，再往右回一天。
+            foreach (var (start, x) in new[] { (1.0, -0.3), (2.0, -0.3), (3.0, 0.3) })
+                for (var i = 0; i < 4; i++) script.Add((start + i * 0.04, w => w.MouseWheel(new(180, 80), new(x, 0))));
+            Take(name, notch, 4.0, w => w.Open(list), script);
+        }
+
+        // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算；提醒和清单横着滑归页面。
         static void CheckSwipe()
         {
             var window = new NotchWindow(new Nowhere(new(179, 32)));
             var count = 0;
+            var ticks = 0;
             window.SwipedUp += () => count++;
-            window.Open(Pages.Message("取快递", "现在"));
-            int After(double x, double y, int times)
+            DuePage Due(Kind kind)
             {
-                count = 0;
+                var due = new DuePage(new("a", "取快递", DateTimeOffset.Now) { Kind = kind }, DateTimeOffset.Now);
+                due.Ticked += _ => ticks++;
+                window.Open(due);
+                Dispatcher.UIThread.RunJobs();
+                return due;
+            }
+            (int Away, int Steps) After(double x, double y, int times)
+            {
+                (count, ticks) = (0, 0);
                 Thread.Sleep(300);
                 for (var i = 0; i < times; i++) window.MouseWheel(new(180, 50), new(x, y));
                 Dispatcher.UIThread.RunJobs();
-                return count;
+                return (count, ticks);
             }
-            var seen = (Up: After(0, -0.16, 6), Down: After(0, 0.16, 6), Side: After(0.3, -0.05, 12), Touch: After(0, -0.16, 2));
-            Console.WriteLine(seen == (1, 0, 0, 0) ? "上滑：对" : $"上滑：不对 {seen}");
+            void Check(string name, object seen, object right) => Console.WriteLine(seen.Equals(right) ? $"{name}：对" : $"{name}：不对 {seen}");
+
+            window.Open(Pages.Message("取快递", "现在"));
+            Check("上滑", (After(0, -0.16, 6).Away, After(0, 0.16, 6).Away, After(0.3, -0.05, 12).Away, After(0, -0.16, 2).Away), (1, 0, 0, 0));
+            Check("滚轮往上收起", After(0, 1, 1).Away + After(0, -1, 1).Away, 1);
+            Due(Kind.Todo);
+            Check("提醒上横滑", After(0.3, -0.05, 4), (0, 1));
+            Check("提醒上滑", After(0, -0.16, 6), (1, 0));
+            Due(Kind.Todo);
+            Check("提醒上滚轮", (After(0, -1, 1), After(0, -1, 1), After(0, 1, 1)), ((0, 1), (0, 1), (0, 1)));
+            Due(Kind.Event);
+            Check("日程不理横滑", After(0.3, 0, 6), (0, 0));
             window.Hide();
         }
 
-        Take("Mac-两件", Motion.Dot, Pages.Saved([parcel, meeting], [], null, now, _ => { }), new(179, 32));
-
-        void Take(string name, Motion style, Control result, Avalonia.Size notch = default)
+        void Spoken(string name, Motion style, Control result, Avalonia.Size notch = default)
         {
+            var listening = Pages.Listening(out var voice, style);
+            Take(name, notch, 7.4, w => w.Open(listening),
+            [
+                (2.7, _ => voice.Gather()),
+                (4.7, w => _ = voice.FinishAsync()),
+                (4.88, w => w.Open(result)),
+                (6.7, w => w.Retract()),
+            ]);
+        }
+
+        void Take(string name, Avalonia.Size notch, double seconds, Action<NotchWindow> open, List<(double At, Action<NotchWindow> Do)> script)
+        {
+            if (only is not null && only != name) return;
             var to = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
             var window = new NotchWindow(new Nowhere(notch)) { Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)) };
-            window.Open(Pages.Listening(out var voice, style));
+            open(window);
             var clock = Stopwatch.StartNew();
             var step = 0;
-            for (var i = 0; clock.Elapsed.TotalSeconds < 7.4; i++)
+            for (var i = 0; clock.Elapsed.TotalSeconds < seconds; i++)
             {
-                var t = clock.Elapsed.TotalSeconds;
-                if (step == 0 && t > 2.7) { step++; voice.Gather(); }
-                if (step == 1 && t > 4.7) { step++; _ = voice.FinishAsync(); }
-                if (step == 2 && t > 4.88) { step++; window.Open(result); }
-                if (step == 3 && t > 6.7) { step++; window.Retract(); }
+                while (step < script.Count && clock.Elapsed.TotalSeconds > script[step].At) script[step++].Do(window);
                 Dispatcher.UIThread.RunJobs();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Dispatcher.UIThread.RunJobs();

@@ -2,8 +2,10 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
 using Notch;
 using Notch.Core;
 
@@ -11,17 +13,15 @@ var folder = args[0];
 Directory.CreateDirectory(folder);
 AppBuilder.Configure<Application>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
-if (args.Length > 1) { Film.Record(folder); return; }
+if (args.Length > 1) { Film.Record(folder, args.ElementAtOrDefault(2)); return; }
 var now = DateTimeOffset.Now;
 var package = new Reminder("a", "取快递", now, "菜鸟驿站");
-var song = new MediaSession("cloudmusic.exe", "晴天", "周杰伦", true);
-DuePage done = new(package, now);
 Shoot("1-在听", Pages.Listening(out _));
-var clock = now.LocalDateTime;
+var clock = Sample.Now;
 var bank = new Event("x", "去银行", clock.Date.AddDays(9).AddHours(15)) { Kind = Kind.Event, Approx = true, Location = "建设银行", Note = "带身份证" };
 var parcel = new Event("y", "取快递", clock.Date.AddDays(1).AddHours(17));
 Shoot("3a-记好了", Pages.Saved([parcel with { Location = "菜鸟驿站" }], [], null, clock, _ => { }));
-Shoot("3b-两件", Pages.Saved([parcel, bank], [], null, clock, _ => { }));
+Shoot("3b-两件", Pages.Saved([parcel, bank], [parcel with { Id = "w", Title = "把这个月的报销单和发票一起交到三楼财务" }], null, clock, _ => { }));
 Shoot("3c-记了还要问", Pages.Saved([parcel], [], "交材料要几点提醒你？", clock, _ => { }));
 var today = new Event("z", "去洗鼻子", clock.Date.AddHours(17).AddMinutes(8)) { Kind = Kind.Event };
 Shoot("3d-要改", new ConfirmPage([new(today, today with { Start = today.Start.AddMinutes(15) })], clock));
@@ -29,18 +29,81 @@ Shoot("3d2-改名改天", new ConfirmPage([new(parcel, parcel with { Title = "�
 Shoot("3e-要删", new ConfirmPage([new(bank, null)], clock));
 Shoot("3f-反问", Pages.Message("明天几点提醒你买牛奶？", "按住 Ctrl + L 接着说"));
 Shoot("3g-没网", Pages.Message("没连上网", "刚才那句还留着", Look.Button(Icon.Again, "再试", () => { })));
-Shoot("4b-日程快到了", new DuePage(new("b", "去科技馆开会", now, "科技馆 519") { Start = now.AddMinutes(10), Kind = Kind.Event }, now));
-Shoot("4-到点", new DuePage(package, now));
-Shoot("5-名字很长", new DuePage(new("b", "把这个月的报销单和发票一起交到三楼财务", now.AddMinutes(-12)), now));
-Shoot("6-勾掉", done, () => done.Complete());
-Shoot("7-今天", Pages.Today([("17:00", "取快递"), ("20:00", "给妈打电话")], song, _ => { }));
-Shoot("8-今天没有", Pages.Today([], null, _ => { }));
 
-void Shoot(string name, Control page, Action? act = null)
+DuePage Due() => new(package, now);
+Shoot("4-到点", Due());
+var hovered = Due();
+Shoot("4a-到点-刻度", hovered, _ => hovered.IsPointed = true);
+var swiped = Due();
+Shoot("4b-到点-滑到一半", swiped, _ => swiped.Turn(0.84 + 0.6), 200);
+var far = Due();
+Shoot("4c-到点-最后一格", far, _ => far.Turn(2.6), 400);
+Shoot("4d-日程快到了", new DuePage(new("b", "去科技馆开会", now, "科技馆 519") { Start = now.AddMinutes(10), Kind = Kind.Event }, now));
+Shoot("5-名字很长", new DuePage(new("b", "把这个月的报销单和发票一起交到三楼财务", now.AddMinutes(-12), "带上发票原件\n三楼 302 找王会计\n第三行放不下"), now));
+var done = Due();
+Shoot("6-勾掉", done, _ => done.Complete());
+
+List("7a-清单", Sample.Full);
+List("7b-清单-鼠标停在一行", Sample.Full, (window, page) => window.MouseMove(Row(window, page, "下楼吃饭", 180)));
+List("7c-清单-勾掉一件", Sample.Full, (window, page) =>
+{
+    var at = Row(window, page, "下楼吃饭", 110);
+    window.MouseDown(at, MouseButton.Left);
+    window.MouseUp(at, MouseButton.Left);
+}, after: 500);
+List("7c2-清单-收走以后", Sample.Full, (window, page) =>
+{
+    var at = Row(window, page, "下楼吃饭", 110);
+    window.MouseDown(at, MouseButton.Left);
+    window.MouseUp(at, MouseButton.Left);
+}, after: 1600);
+List("7d-清单-超过6件", Sample.Many);
+List("7e-清单-没事", []);
+List("7f-清单-明天", Sample.Full, (_, page) => page.Turn(0.84));
+List("7g-清单-别的天没事", Sample.Full, (_, page) => page.Turn(0.84 * 3));
+List("7h-清单-音乐", Sample.Full, media: new MediaSession("cloudmusic.exe", "晴天", "周杰伦", true,
+    TimeSpan.FromSeconds(100), TimeSpan.FromSeconds(269)) { Cover = Cover() });
+List("7i-清单-视频", [], media: new MediaSession("bilibili.exe", "【4K】一口气看完故宫建成的六百年历史全纪录", "", false,
+    TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(700)));
+
+void List(string name, Event[] events, Action<Window, TodayPage>? act = null, MediaSession? media = null, int after = 700)
+{
+    var agenda = Sample.Agenda(Path.Combine(folder, "数据-" + name), events);
+    TodayPage page = null!;
+    page = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (e, at) =>
+    {
+        var before = agenda.Set([new(e.Id, e.Finish(at > Sample.Now ? at : Sample.Now))]);
+        page.Update();
+        return () => { agenda.Set(before); page.Update(); };
+    }, _ => { }) { Media = media };
+    Shoot(name, page, act is null ? null : window => act(window, page), after);
+}
+
+/// 名字是这个的那一行，横着第 x 个像素。
+static Point Row(Window window, Control page, string title, double x)
+{
+    var name = page.GetVisualDescendants().OfType<StrikeText>().First(t => t.Title == title);
+    return new(x, name.TranslatePoint(new(0, name.Bounds.Height / 2), window)!.Value.Y);
+}
+
+static byte[] Cover()
+{
+    using var image = new RenderTargetBitmap(new PixelSize(80, 80));
+    using (var c = image.CreateDrawingContext())
+    {
+        c.FillRectangle(new SolidColorBrush(Color.FromRgb(90, 140, 190)), new Rect(0, 0, 80, 80));
+        c.DrawEllipse(Brushes.Khaki, null, new Point(52, 28), 14, 14);
+    }
+    var stream = new MemoryStream();
+    image.Save(stream, new PngBitmapEncoderOptions());
+    return stream.ToArray();
+}
+
+void Shoot(string name, Control page, Action<Window>? act = null, int after = 700)
 {
     var window = new Window
     {
-        Width = 404, Height = 220, Background = new SolidColorBrush(Color.FromRgb(120, 150, 180)),
+        Width = 404, Height = 440, Background = new SolidColorBrush(Color.FromRgb(120, 150, 180)),
         FontFamily = new FontFamily("PingFang SC"),
         Content = new Border
         {
@@ -49,10 +112,16 @@ void Shoot(string name, Control page, Action? act = null)
         },
     };
     window.Show();
-    act?.Invoke();
-    for (var i = 0; i < 12; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+    Run(200);
+    act?.Invoke(window);
+    Run(after);
     using var frame = window.CaptureRenderedFrame() ?? throw new InvalidOperationException("没画出来");
     using var file = File.Create(Path.Combine(folder, name + ".png"));
     frame.Save(file, new PngBitmapEncoderOptions());
     window.Close();
+
+    static void Run(int milliseconds)
+    {
+        for (var i = 0; i < milliseconds / 40; i++) { Thread.Sleep(40); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Avalonia.Threading.Dispatcher.UIThread.RunJobs(); }
+    }
 }

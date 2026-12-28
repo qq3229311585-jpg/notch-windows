@@ -37,7 +37,13 @@ public sealed class NotchWindow : Window
     /// 两根手指在弹窗上往上滑，意思是先收起来。
     public event Action? SwipedUp;
     private double swiped;
+    private Vector moved;
+    /// 这一次滑动认的是哪个方向，开头定了就不变。
+    private bool? isSideways;
+    private bool isWheel;
     private DateTime lastSwipe;
+    /// 鼠标算到多高。清单换到没事的一天会变矮，鼠标不能因此算离开了，所以清单只往高了算。
+    private double reach;
 
     public NotchWindow(IDesktop desktop)
     {
@@ -64,23 +70,43 @@ public sealed class NotchWindow : Window
         all.Children.Add(host);
         all.Children.Add(handover);
         // 字换行变高了，黑块跟着变。
-        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Resize(new Size(OpenWidth, e.NewSize.Height), 24, animated: true); };
+        host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Follow(e.NewSize.Height); };
         Content = all;
         PointerWheelChanged += (_, e) =>
         {
             e.Handled = true;
-            var now = DateTime.UtcNow;
-            // 停过一下就是新的一次。滑过头带出来的惯性不会又算一次，因为那时已经收起来了。
-            if (now - lastSwipe > TimeSpan.FromMilliseconds(250)) swiped = 0;
-            lastSwipe = now;
-            if (Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y)) return;
-            // 手指往上，内容跟着往上，这个数是负的。
-            swiped = Math.Min(0, swiped + e.Delta.Y);
-            if (swiped > -SwipeLength || !IsOpen) return;
-            swiped = 0;
-            SwipedUp?.Invoke();
+            Wheel(e.Delta);
         };
         SizeChanged += (_, _) => Place();
+    }
+
+    private void Wheel(Vector delta)
+    {
+        var now = DateTime.UtcNow;
+        // 停过一下就是新的一次。滑过头带出来的惯性不会又算一次，因为那时已经收起来了。
+        if (now - lastSwipe > TimeSpan.FromMilliseconds(250))
+        {
+            (swiped, moved, isSideways) = (0, default, null);
+            // 鼠标滚轮一下是整整一格，触摸板是一点一点的。
+            isWheel = delta.X == 0 && Math.Abs(delta.Y) >= 1 && delta.Y == Math.Floor(delta.Y);
+        }
+        lastSwipe = now;
+        var page = host.Child as ITurnable;
+        // 滚轮往下是往后。
+        if (isWheel && page?.Turn(-delta.Y) == true) return;
+        if (isSideways is null)
+        {
+            moved += delta;
+            if (Math.Abs(moved.X) + Math.Abs(moved.Y) < 0.1) return;
+            isSideways = Math.Abs(moved.X) > Math.Abs(moved.Y);
+            delta = moved;
+        }
+        if (isSideways == true) { page?.Turn(delta.X * page.Rightward); return; }
+        // 手指往上，内容跟着往上，这个数是负的。
+        swiped = Math.Min(0, swiped + delta.Y);
+        if (swiped > -SwipeLength || !IsOpen) return;
+        swiped = 0;
+        SwipedUp?.Invoke();
     }
 
     /// 平常露不露一小块。
@@ -101,7 +127,7 @@ public sealed class NotchWindow : Window
         var wasOpen = IsOpen;
         var before = host.Child as Voice;
         IsOpen = true;
-        if (!wasOpen) notch = desktop.Notch;
+        if (!wasOpen) (notch, reach) = (desktop.Notch, 0);
         var grows = notch.Height > 0;
         Width = OpenWidth + margin * 2;
         var top = grows ? notch.Height + 10 : 20;
@@ -118,15 +144,15 @@ public sealed class NotchWindow : Window
         }
         // 从真刘海那么大开始长。正往回缩的时候又打开，就从缩到的地方接着长。
         if (grows && !IsVisible) shape.Resize(notch, NotchRadius, animated: false);
+        var isHanded = before?.IsFinished == true && page is not Voice;
         // 本来就开着，就从现在的大小长过去；刚滑下来的，直接是该有的大小。
-        shape.Resize(size, 24, animated: wasOpen || grows);
+        shape.Resize(size, 24, animated: wasOpen || grows, isHanded ? Blob.Handed : null);
         handover.Stop();
         if (wasOpen || grows)
         {
-            var isHanded = before?.IsFinished == true && page is not Voice;
             if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point(margin + (OpenWidth - before.Width) / 2, top),
                 before.Bead.Radius, line: page is ConfirmPage ? size.Height - host.Padding.Bottom - 1 : top - 8, floor: size.Height);
-            if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 330 : 190));
+            if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 560 : 190));
         }
         if (wasOpen) return;
         if (!staysVisible) Move(grows ? "translateY(0px)" : "translateY(-240px)", animated: false);
@@ -252,7 +278,8 @@ public sealed class NotchWindow : Window
         var scale = OperatingSystem.IsMacOS() ? 1 : screen.Scaling;
         var x = Math.Abs(cursor.X - (screen.Bounds.X + ScreenWidth(screen) / 2.0));
         var y = cursor.Y - screen.Bounds.Y - desktop.Top;
-        if (IsOpen) return x <= OpenWidth / 2 * scale && y >= 0 && y <= Bounds.Height * scale;
+        reach = host.Child is TodayPage ? Math.Max(reach, Bounds.Height) : Bounds.Height;
+        if (IsOpen) return x <= OpenWidth / 2 * scale && y >= 0 && y <= reach * scale;
         if (notch.Height > 0) return x <= notch.Width / 2 && y >= 0 && y <= notch.Height;
         var height = staysVisible ? RestHeight * scale : 1;
         // Mac 上试的时候，顶到菜单栏里也算顶到头了。

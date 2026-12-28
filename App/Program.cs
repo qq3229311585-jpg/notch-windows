@@ -37,6 +37,8 @@ public sealed class NotchApp : Application
     private MediaSession? media;
     private DuePage? due;
     private ConfirmPage? confirm;
+    /// 最近一次打开的清单。
+    private TodayPage? list;
     private DispatcherTimer? leaving;
     private bool isPeeking, isListening, isPutAway;
     private DateTime? pointedSince, leftSince;
@@ -77,7 +79,7 @@ public sealed class NotchApp : Application
         desktop.TalkCancelled += () => _ = CancelAsync();
         if (player is not null)
         {
-            player.Changed += now => Dispatcher.UIThread.Post(() => { media = now; if (isPeeking) Peek(); });
+            player.Changed += now => Dispatcher.UIThread.Post(() => { media = now; if (isPeeking) list!.Media = now; });
             _ = player.StartAsync();
         }
         AddTray(life);
@@ -100,7 +102,11 @@ public sealed class NotchApp : Application
         if (DateTime.UtcNow - lastSync > TimeSpan.FromSeconds(20)) Sync();
         if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
         if (confirm is not null && confirm.Fuse.IsHeld != isPointed) confirm.Fuse.IsHeld = isPointed;
-        if (due is not null && due.Fuse.IsHeld != isPointed && leaving is null) due.Fuse.IsHeld = isPointed;
+        if (due is not null && leaving is null)
+        {
+            if (due.Fuse.IsHeld != isPointed) due.Fuse.IsHeld = isPointed;
+            due.IsPointed = isPointed;
+        }
         if (!window.IsOpen && leaving is null)
         {
             var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && media?.IsPlaying != true);
@@ -122,31 +128,56 @@ public sealed class NotchApp : Application
     {
         lastSync = DateTime.UtcNow;
         queue.Update(agenda.Reminders(DateTime.Now).Concat(demos));
+        if (isPeeking) list!.Update();
     }
 
     private void Peek()
     {
+        list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, command => _ = player?.SendAsync(command)) { Media = media };
+        list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
+        window.Open(list);
+    }
+
+    /// 清单里勾掉一件，返回怎么撤销。
+    private Action? Finish(Event e, DateTime at)
+    {
         var now = DateTime.Now;
-        var today = agenda.Open(now).Select(e => (At: e.Current(now), e.Title, e.IsShelved)).Where(e => e.At.Date <= now.Date)
-            .Select(e => (e.IsShelved ? "放着" : e.At.Date == now.Date ? $"{e.At:HH:mm}" : "之前的", e.Title)).ToList();
-        window.Open(Pages.Today(today, media, command => _ = player?.SendAsync(command)));
+        var before = Save([new(e.Id, e.Finish(at > now ? at : now))]);
+        if (before is null) return null;
+        Ring(Chime.Done);
+        return () => Save([new(e.Id, before[e.Id])]);
+    }
+
+    private void Ring(Chime chime, int step = 0)
+    {
+        if (settings.Sounds) desktop.Speaker.Play(chime, step);
     }
 
     private void ShowDue(Reminder reminder)
     {
         isPeeking = false;
-        due = new DuePage(reminder, DateTimeOffset.Now);
+        var page = due = new DuePage(reminder, DateTimeOffset.Now);
         due.Completed += () =>
         {
+            Ring(Chime.Done);
             queue.Complete();
             demos.RemoveAll(d => d.Id == reminder.Id);
             if (agenda.Find(reminder.Id) is { } e) Save([new(e.Id, e.Finish(DateTime.Now))]);
             LeaveAfter(1.6);
         };
         due.Dismissed += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Retract(); };
-        due.Snoozed += minutes => { queue.Snooze(DateTimeOffset.Now, minutes); LeaveAfter(1.4); };
+        due.Ticked += step => Ring(Chime.Tick, step);
+        due.Snoozed += minutes =>
+        {
+            // 刚滑完又往上收走了，就别再推迟、出声。
+            if (due != page) return;
+            Ring(Chime.Set);
+            queue.Snooze(DateTimeOffset.Now, minutes);
+            LeaveAfter(0.9);
+        };
         due.Fuse.Finished += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Retract(); };
         window.Open(due);
+        Ring(reminder.Kind == Kind.Event ? Chime.Event : Chime.Todo);
     }
 
     /// 往上一滑：现在不想管。到点的不再弹，留在清单里放着；要改要删的就是不动。
@@ -193,8 +224,8 @@ public sealed class NotchApp : Application
     /// 一句话最长说这么久，忘了松手也不会一直录。
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(60);
 
-    /// 松手到出卡片，连同收尾一共两秒多。平时查一遍也差不多要这么久，不会白等。
-    private static readonly TimeSpan AtLeast = TimeSpan.FromSeconds(1.9);
+    /// 松手到看得清卡片，连同收尾大约三秒。平时查一遍也差不多要这么久，不会白等。
+    private static readonly TimeSpan AtLeast = TimeSpan.FromSeconds(1.6);
 
     private void Listen()
     {
@@ -364,6 +395,7 @@ public sealed class NotchApp : Application
 
     private void Show(Control page, double seconds)
     {
+        isPeeking = false;
         window.Open(page);
         LeaveAfter(seconds, waits: true);
     }
@@ -436,6 +468,7 @@ public sealed class NotchApp : Application
                 { Rest = settings.Rest == RestMode.Visible ? RestMode.Hidden : RestMode.Visible })),
             Option("全屏时照样弹", () => settings.Fullscreen == FullscreenMode.Show, () => Change(settings with
                 { Fullscreen = settings.Fullscreen == FullscreenMode.Show ? FullscreenMode.Wait : FullscreenMode.Show })),
+            Option("提示音", () => settings.Sounds, () => Change(settings with { Sounds = !settings.Sounds })),
             new NativeMenuItemSeparator(),
             Item("填密钥", OpenKeyFile),
             Item("弹一条假的看看", Demo),
@@ -443,6 +476,8 @@ public sealed class NotchApp : Application
             new NativeMenuItemSeparator(),
             Item("退出", () => life.Shutdown()),
         };
+        if (desktop.StartsWithSystem is not null)
+            menu.Items.Insert(3, Option("开机自动打开", () => desktop.StartsWithSystem == true, () => desktop.StartsWithSystem = desktop.StartsWithSystem != true));
         TrayIcon.SetIcons(this, [new TrayIcon { Icon = Mark(), ToolTipText = "Notch", Menu = menu }]);
     }
 

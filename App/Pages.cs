@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using Notch.Core;
 
 namespace Notch;
@@ -8,7 +9,7 @@ namespace Notch;
 /// 弹窗里每一步长什么样。
 public static class Pages
 {
-    private const double Big = 16, Small = 13;
+    private const double Big = 16, Small = 14;
 
     public static Control Message(string title, string? detail = null, Control? side = null) => Look.Row(null, Words(title, detail), side);
 
@@ -22,14 +23,19 @@ public static class Pages
     /// 在听、在想都只有动效，不打字，最后直接跳出卡片。
     public static Control Listening(out Voice voice, Motion motion = Motion.Dot) => voice = new Voice(motion);
 
-    /// 记好了什么，几秒内能撤销。一次说了几件就一件一行，各撤各的。还缺的那句问在最下面。
+    /// 记好了什么，几秒内能撤销。一次说了几件就一件两行，各撤各的。还缺的那句问在最下面。
     public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action<Event> undo)
     {
         var stack = new StackPanel { Spacing = 18 };
         foreach (var e in added.Concat(finished))
         {
             var isDone = finished.Contains(e);
-            var words = isDone ? Words(e.Title, "做完了") : Words(e.Title, e.When(now), e.Location, e.Note);
+            var detail = isDone ? "做完了" : string.IsNullOrWhiteSpace(e.Location) ? e.Brief(now) : $"{e.Brief(now)} · {e.Location.Trim()}";
+            var words = new StackPanel
+            {
+                Spacing = 5, VerticalAlignment = VerticalAlignment.Center,
+                Children = { Look.One(e.Title, Big, true), Look.One(detail) },
+            };
             stack.Children.Add(Look.Row(Sign(e.Kind, isDone), words, Look.Button(Icon.Undo, "撤销", () => undo(e))));
         }
         if (question is not null)
@@ -52,33 +58,6 @@ public static class Pages
                 : new Avalonia.Controls.Shapes.Ellipse { Width = 15, Height = 15, Stroke = Look.Tint, StrokeThickness = 2, Fill = isDone ? Look.Tint : null },
         },
     };
-
-    /// 今天还有什么，正在放什么。
-    public static Control Today(IReadOnlyList<(string When, string Title)> pending, MediaSession? media, Action<MediaCommand> send)
-    {
-        var stack = new StackPanel { Spacing = 13 };
-        if (media is not null)
-        {
-            var words = new StackPanel { Spacing = 4 };
-            var title = Look.Text(media.Title, 15, true);
-            title.MaxLines = 2;
-            title.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
-            words.Children.Add(title);
-            var from = media.Artist.Length > 0 ? $"{media.Artist} · {media.AppName}" : media.AppName;
-            words.Children.Add(Look.Text((media.Kind == MediaKind.Music ? "音乐 · " : "视频 · ") + from, Small, color: Look.Dim));
-            stack.Children.Add(Look.Row(null, words, 
-                Look.Button(media.IsPlaying ? Icon.Pause : Icon.Play, media.IsPlaying ? "暂停" : "播放", () => send(MediaCommand.PlayPause))));
-        }
-        foreach (var (when, title) in pending.Take(4))
-        {
-            var at = Look.Text(when, 14, color: Look.Dim);
-            at.MinWidth = 42; // 钟点有宽有窄，名字要对齐
-            stack.Children.Add(Look.Row(at, Look.Text(title)));
-        }
-        if (pending.Count > 4) stack.Children.Add(Look.Text($"还有 {pending.Count - 4} 件", Small, color: Look.Dim));
-        if (stack.Children.Count == 0) stack.Children.Add(Look.Text("今天没有安排", color: Look.Dim));
-        return stack;
-    }
 }
 
 /// 改和删先问一声。回车或点亮着的那个就是同意；点叉、按 Esc、往上滑，或者等线走完，都是不动。
@@ -151,17 +130,20 @@ public sealed class ConfirmPage : StackPanel
 }
 
 /// 到点弹出的那一条。提醒有圆圈，能勾掉、能推迟；日程是一道竖杠，看过就行，点一下收走。
-public sealed class DuePage : StackPanel
+public sealed class DuePage : StackPanel, ITurnable
 {
     private readonly CheckTile tile = new();
     private readonly StrikeText name;
-    private readonly TextBlock time = Look.Text("现在", 13, color: Look.Dim);
-    private readonly StackPanel choices;
-    private bool isOver;
-    public FuseLine Fuse { get; } = new(ReminderQueue.Stay);
+    private readonly TextBlock time = Look.One("现在");
+    private readonly Ruler? ruler;
+    private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private bool isPointed, isOver;
+    public FuseLine Fuse { get; }
     public event Action? Completed;
     public event Action<int>? Snoozed;
     public event Action? Dismissed;
+    /// 刻度上跳了一格。
+    public event Action<int>? Ticked;
 
     public DuePage(Reminder reminder, DateTimeOffset now)
     {
@@ -172,27 +154,68 @@ public sealed class DuePage : StackPanel
         if (late != 0) time.Text = Span(Math.Abs(late)) + (late > 0 ? "前" : "后");
         var indent = isEvent ? 18 : 57;
         Children.Add(Look.Row(isEvent ? new Border { Width = 4, MinHeight = 30, CornerRadius = new CornerRadius(2), Background = Look.Tint } : tile, name, time));
+        Fuse = isEvent ? new FuseLine(ReminderQueue.Stay) : ruler = new Ruler();
         Fuse.Margin = new Thickness(indent, 12, 0, 0);
         Children.Add(Fuse);
         if (!string.IsNullOrWhiteSpace(reminder.Note))
         {
-            var note = Look.Text(reminder.Note.Trim(), 13, color: Look.Dim);
-            note.MaxLines = 3;
+            var note = Look.Text(reminder.Note.Trim(), 14, color: Look.Dim);
+            note.MaxLines = 2;
+            note.TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis;
             note.Margin = new Thickness(indent, 12, 0, 0);
             Children.Add(note);
         }
-        choices = new StackPanel();
-        if (isEvent)
+        if (ruler is null)
         {
             Background = Avalonia.Media.Brushes.Transparent;
             PointerReleased += (_, _) => { if (!isOver) { End(); Dismissed?.Invoke(); } };
             return;
         }
-        choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(57, 16, 0, 0) };
-        foreach (var minutes in ReminderQueue.SnoozeMinutes)
-            choices.Children.Add(Look.Pill($"{minutes} 分钟", () => { if (!isOver) { End(); time.Text = $"{minutes} 分钟后"; Snoozed?.Invoke(minutes); } }));
-        Children.Add(choices);
         tile.PointerReleased += (_, _) => Complete();
+        hover.Tick += (_, _) => { hover.Stop(); if (!isOver) ruler.IsRuler = true; };
+        var (rest, color) = (time.Text, time.Foreground);
+        ruler.Stepped += index =>
+        {
+            time.Text = index == 0 ? rest : $"{ReminderQueue.SnoozeMinutes[index - 1]} 分钟后";
+            time.Foreground = index == 0 ? color : Look.Tint;
+            Ticked?.Invoke(index);
+        };
+        ruler.Chosen += index => Dispatcher.UIThread.Post(() =>
+        {
+            if (isOver) return;
+            if (index == 0) { if (!isPointed) ruler.IsRuler = false; return; }
+            isOver = true;
+            Fuse.IsHeld = true;
+            Snoozed?.Invoke(ReminderQueue.SnoozeMinutes[index - 1]);
+        });
+    }
+
+    /// 鼠标在不在弹窗上。进来停一下，线变成刻度。
+    public bool IsPointed
+    {
+        set
+        {
+            if (isPointed == value || ruler is null) return;
+            isPointed = value;
+            if (value) hover.Start();
+            else
+            {
+                hover.Stop();
+                if (!ruler.IsPending && !isOver) ruler.IsRuler = false;
+            }
+        }
+    }
+
+    public int Rightward => 1;
+
+    public bool Turn(double delta)
+    {
+        if (ruler is null) return false;
+        if (isOver) return true;
+        hover.Stop();
+        ruler.IsRuler = true;
+        ruler.Turn(delta);
+        return true;
     }
 
     private static string Span(int minutes) => minutes < 60 ? $"{minutes} 分钟" : $"{minutes / 60} 小时";
@@ -209,8 +232,8 @@ public sealed class DuePage : StackPanel
     private void End()
     {
         isOver = true;
+        hover.Stop();
         Fuse.IsHeld = true;
         Fuse.Opacity = 0;
-        choices.Opacity = 0.35;
     }
 }
