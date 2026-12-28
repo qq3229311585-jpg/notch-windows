@@ -28,9 +28,11 @@ public sealed class Flip(int count)
     private Touch was;
 
     public int Index { get; private set; }
-    /// 离下一页还差多少，-1 到 1。到头了只留一点被拉住的感觉。翻过以后是 0。
-    public double Pull => moved / Distance;
+    /// 离下一页还差多少，-1 到 1。到头了拉着费劲。翻过、碰过头以后是 0。
+    public double Pull => moved / Distance * (HasNext(Math.Sign(moved)) ? 1 : 0.4);
     public event Action<int>? Stepped;
+    /// 到头了还往外滑，碰了一下。1 是最后一页那头，-1 是第一页那头。
+    public event Action<int>? Bumped;
 
     /// delta 正是往后一页的方向。at 是手指动的那一刻，不是软件收到的那一刻。
     public void Feed(double delta, TimeSpan at, Touch touch = Touch.Unknown)
@@ -60,15 +62,15 @@ public sealed class Flip(int count)
         if (isSpent && (isTold || !IsAgain(isHeld))) return;
 
         moved += delta;
-        if (Math.Abs(moved) >= Distance && Index + Math.Sign(moved) is var next && next >= 0 && next < count)
-        {
-            Spend(at);
-            Jump(next);
-            return;
-        }
-        if (Index == 0) moved = Math.Max(moved, -Distance * 0.4);
-        if (Index == count - 1) moved = Math.Min(moved, Distance * 0.4);
+        if (Math.Abs(moved) < Distance) return;
+        var way = Math.Sign(moved);
+        // 到头了碰一下就弹回来，这次剩下的惯性都不要，不然会一直卡在那等它走完。
+        Spend(at);
+        if (HasNext(way)) Jump(Index + way);
+        else { moved = 0; Bumped?.Invoke(way); }
     }
+
+    private bool HasNext(int way) => Index + way >= 0 && Index + way < count;
 
     /// 惯性还没停手指又滑了：慢下来以后明显又快起来。惯性自己只会越来越慢。
     private bool IsAgain(bool isHeld)

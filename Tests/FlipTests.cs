@@ -93,9 +93,21 @@ public class FlipTests
         Feed(flip, 0, 0.3, 0.3);
         Assert.Equal(0, flip.Index);
         Assert.Equal(0.6 / 0.84, flip.Pull, 3);
-        Feed(flip, 600, -1.9, -2.5);
-        Assert.Equal(0, flip.Index);
-        Assert.Equal(-0.4, flip.Pull, 3);
+        Feed(flip, 600, -0.3, -0.3);
+        Assert.Equal(-0.6 / 0.84 * 0.4, flip.Pull, 3);
+    }
+
+    [Fact] public void 到头了碰一下就弹回来惯性不要()
+    {
+        var flip = new Flip(3);
+        List<int> bumps = [];
+        flip.Bumped += bumps.Add;
+        var t = Feed(flip, 0, [-0.2, -0.5, -0.9, -1.1, .. Enumerable.Range(0, 60).Select(i => -Math.Pow(0.94, i))]);
+        Assert.Equal([-1], bumps);
+        Assert.Equal((0, 0.0), (flip.Index, flip.Pull));
+        // 马上往回滑照样翻。
+        Feed(flip, t + 200, 0.3, 0.5, 0.5);
+        Assert.Equal(1, flip.Index);
     }
 
     [Fact] public void 滚轮一下一页触摸板头一下碰巧整也不乱跳()

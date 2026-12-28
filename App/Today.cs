@@ -84,6 +84,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         Children.Add(mover);
         Children.Add(music);
         var viewed = 0;
+        flip.Bumped += way => _ = BumpAsync(way);
         flip.Stepped += day =>
         {
             var direction = Math.Sign(day - viewed);
@@ -104,6 +105,22 @@ public sealed class TodayPage : StackPanel, ITurnable
         loosen.Stop();
         loosen.Start();
         return true;
+    }
+
+    /// 到头了：往外让一点马上回来，一口气走完。
+    private Task BumpAsync(int way)
+    {
+        static KeyFrame At(double cue, double x) => new()
+        {
+            Cue = new Cue(cue), Setters = { new Avalonia.Styling.Setter(TranslateTransform.XProperty, x) },
+            // 出去得快，回来得慢，中间不停。
+            KeySpline = new KeySpline(0.2, 0.6, 0.35, 1),
+        };
+        return new Animation
+        {
+            Duration = TimeSpan.FromMilliseconds(320), FillMode = FillMode.Forward,
+            Children = { At(0, 0), At(0.28, -10 * way), At(1, 0) },
+        }.RunAsync(body);
     }
 
     /// 直接翻到第几天。

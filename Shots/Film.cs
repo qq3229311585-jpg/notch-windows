@@ -59,6 +59,14 @@ static class Film
             Take("滑得很猛", new(179, 32), 2.4, w => w.Open(list), script);
         }
 
+        // 今天已经是头一天，还往前滑：碰一下弹回来，不能卡住。
+        {
+            var list = new TodayPage(agenda, () => Sample.Now, "Ctrl + L", (_, _) => () => { }, _ => { });
+            var script = new List<(double, Action<NotchWindow>)>();
+            for (var i = 0; i < 30; i++) { var d = 0.6 * Math.Pow(0.93, i); script.Add((1.0 + i * 0.03, w => w.MouseWheel(new(180, 80), new(d, 0)))); }
+            Take("到头", new(179, 32), 2.4, w => w.Open(list), script);
+        }
+
         // 勾掉一件以后清单怎么变高变矮：超过 6 件的、只有一件的。
         foreach (var (name, events) in new[] { ("勾掉-很多", Sample.Many), ("勾掉-唯一", [Sample.Full[2]]) })
         {
