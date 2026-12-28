@@ -678,27 +678,36 @@ public sealed class NotchApp : Application
 
     private void AddTray(IClassicDesktopStyleApplicationLifetime life)
     {
-        NativeMenuItem Item(string text, Action run)
-        {
-            var item = new NativeMenuItem(text);
-            item.Click += (_, _) => run();
-            return item;
-        }
-        var menu = new NativeMenu
-        {
-            Item("设置", OpenSettings),
-            Item("弹一条假的看看", Demo),
-            new NativeMenuItem($"按住 {desktop.TalkKey} 说话") { IsEnabled = false },
+        // null 是分隔线，没有要做的事的是灰字。
+        (string Text, Action? Run)?[] items =
+        [
+            ("设置", OpenSettings),
+            ("弹一条假的看看", Demo),
+            ($"按住 {desktop.TalkKey} 说话", null),
 #if TRIAL
-            Item("刚才不对劲", () => Log.Note(LogQuery.Mark)),
-            Item("打开日志", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{Log.File}\""))),
+            ("刚才不对劲", () => Log.Note(LogQuery.Mark)),
+            ("打开日志", () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{Log.File}\""))),
 #endif
-            new NativeMenuItemSeparator(),
-            Item("退出 Notch", () => Leave("右下角图标点的")),
-        };
+            null,
+            ("退出 Notch", () => Leave("右下角图标点的")),
+        ];
+#if WINDOWS
+        var tray = new WindowsTray(items);
+        life.Exit += (_, _) => tray.Dispose();
+#else
+        var menu = new NativeMenu();
+        foreach (var item in items)
+        {
+            if (item is not { } one) { menu.Add(new NativeMenuItemSeparator()); continue; }
+            var made = new NativeMenuItem(one.Text) { IsEnabled = one.Run is not null };
+            made.Click += (_, _) => one.Run?.Invoke();
+            menu.Add(made);
+        }
         TrayIcon.SetIcons(this, [new TrayIcon { Icon = Mark(), ToolTipText = "Notch", Menu = menu }]);
+#endif
     }
 
+#if !WINDOWS
     /// 一小块刘海，当图标。
     private static WindowIcon Mark()
     {
@@ -713,4 +722,5 @@ public sealed class NotchApp : Application
         stream.Position = 0;
         return new WindowIcon(stream);
     }
+#endif
 }

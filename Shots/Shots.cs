@@ -221,6 +221,34 @@ exact.Hide();
     loose.Hide();
 }
 
+// Windows 上缩放常是 125%、150%。封面飞的路上要一直是完整的一张。
+foreach (var scale in new[] { 1.25, 1.5 })
+{
+    var window = new NotchWindow(new Nowhere(default, isFixed: true)) { Background = Brushes.Black };
+    window.SetRenderScaling(scale);
+    window.Pill = new(PillState.Playing, song);
+    Run(600);
+    window.Open(new PlayerPage(song, _ => { }, _ => { }));
+    var isWhole = true;
+    // 再晚字就浮上来了，会跟封面量到一起。
+    var since = System.Diagnostics.Stopwatch.StartNew();
+    while (since.ElapsedMilliseconds < 130)
+    {
+        Run(20);
+        using var frame = window.CaptureRenderedFrame()!;
+        var (w, h) = (frame.PixelSize.Width, frame.PixelSize.Height);
+        var raw = new byte[w * h * 4];
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(raw, System.Runtime.InteropServices.GCHandleType.Pinned);
+        frame.CopyPixels(new PixelRect(0, 0, w, h), pin.AddrOfPinnedObject(), raw.Length, w * 4);
+        pin.Free();
+        // 只看左半边：封面在那边，右边是音浪。
+        var lit = Enumerable.Range(0, h).SelectMany(y => Enumerable.Range(0, w / 2).Where(x => raw[(y * w + x) * 4 + 1] > 24).Select(x => (x, y))).ToList();
+        isWhole &= lit.Count > 0 && Math.Abs(lit.Max(p => p.x) - lit.Min(p => p.x) - (lit.Max(p => p.y) - lit.Min(p => p.y))) <= 2;
+    }
+    Check($"缩放 {scale * 100:0}% 时封面飞着是完整的", isWhole);
+    window.Hide();
+}
+
 // 有的电脑上固定大小的画不出来：看两次屏幕都不黑，就退回老办法，东西还在。
 {
     var place = new Nowhere(default, isFixed: true) { Black = false };

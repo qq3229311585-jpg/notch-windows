@@ -17,6 +17,7 @@ static class Film
     /// only 有的话只录名字一样的那一段，几段可以同时录。
     public static void Record(string folder, string? only)
     {
+        if (only?.StartsWith("飞") == true) { Flying(folder, double.Parse(only[1..], System.Globalization.CultureInfo.InvariantCulture)); return; }
         if (only is null) CheckSwipe();
         var now = DateTime.Now;
         var tomorrow = now.Date.AddDays(1);
@@ -362,6 +363,28 @@ static class Film
             }
             window.Hide();
         }
+    }
+
+    /// 封面在药丸和播放器之间飞，照 Windows 的缩放倍数画。用法：… 动效 飞1.5
+    private static void Flying(string folder, double scale)
+    {
+        var window = new NotchWindow(new Nowhere(default, isFixed: true)) { Background = Brushes.SteelBlue };
+        window.SetRenderScaling(scale);
+        window.Pill = new(PillState.Playing, Sample.Song());
+        var clock = Stopwatch.StartNew();
+        var step = 0;
+        for (var i = 0; clock.Elapsed.TotalSeconds < 3.2; i++)
+        {
+            if (step == 0 && clock.Elapsed.TotalSeconds > 1) { step++; window.Open(new PlayerPage(Sample.Song(), _ => { }, _ => { })); }
+            if (step == 1 && clock.Elapsed.TotalSeconds > 2.1) { step++; window.Retract(); }
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            using (var frame = window.CaptureRenderedFrame())
+            using (var file = File.Create(Path.Combine(folder, $"{(int)clock.ElapsedMilliseconds:00000}.png"))) frame?.Save(file, new PngBitmapEncoderOptions());
+            Thread.Sleep(8);
+        }
+        window.Hide();
     }
 
     /// 把窗口按它在屏幕上的位置贴到一张固定的桌面上，位置和大小跳没跳才看得出来。

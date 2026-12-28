@@ -96,7 +96,9 @@ public sealed class Flight : Moving
     {
         if (to is null) return;
         var r = Math.Clamp(radius.Value, 0, side.Value / 2);
-        c.DrawRectangle(brush, null, new Rect(Bounds.Width / 2 + x.Value, y.Value, side.Value, side.Value), r, r);
+        // 先挪过去再从头画：屏幕缩放不是 100% 时，直接画在别处，图和框会错开，封面缺一块。
+        using var _ = c.PushTransform(Matrix.CreateTranslation(Bounds.Width / 2 + x.Value, y.Value));
+        c.DrawRectangle(brush, null, new Rect(0, 0, side.Value, side.Value), r, r);
     }
 }
 
