@@ -75,7 +75,7 @@ List("检查-撤销", Sample.Full, (window, page) =>
     Run(300);
     Click(window, at);
 }, after: 1600, check: (page, agenda) =>
-    Check("撤销", agenda.Find("下楼吃饭") == Sample.Full[1] && page.GetVisualDescendants().OfType<StrikeText>().Any(t => t.Title == "下楼吃饭")));
+    Check("撤销", agenda.Find("下楼吃饭") is { } back && back with { IsDirty = false } == Sample.Full[1] && page.GetVisualDescendants().OfType<StrikeText>().Any(t => t.Title == "下楼吃饭")));
 var clicked = Due();
 var chosen = new List<int>();
 clicked.Snoozed += chosen.Add;

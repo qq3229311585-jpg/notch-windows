@@ -15,6 +15,6 @@ osascript -e 'tell application "Boring Notch" to quit' >/dev/null 2>&1
 trap 'pkill -f "$app/Contents/MacOS/Notch"; (( was )) && open -g "/Applications/Boring Notch.app"' EXIT
 trap 'exit 0' INT TERM
 print "按住 Ctrl+L 说话，说完松手。头一次会问能不能用麦克风，点允许，再说一次。"
-print "没填过密钥的话，会打开一个文本文件：把新申请的密钥贴进去，保存。"
+print "苹果账户、密钥都在「设置」里填：再双击一次图标，或者点菜单栏的小图标。"
 print "试完按 Control+C。"
 open -W "$app" "$@"

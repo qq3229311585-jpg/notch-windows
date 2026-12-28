@@ -40,6 +40,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     private static string Command => $"\"{Environment.ProcessPath}\"";
 
     /// 记的是别处的那一份（挪过位置了）也算没开。
+    /// Windows 上窗口自己就在任务栏里。
+    public bool HasWindow { set { } }
     public bool? StartsWithSystem
     {
         get

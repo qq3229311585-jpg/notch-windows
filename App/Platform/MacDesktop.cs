@@ -73,6 +73,18 @@ public sealed unsafe partial class MacDesktop(bool likeMac) : IDesktop
     public Microphone Microphone() => new MacMicrophone();
     public ISpeaker Speaker { get; } = new MacSpeaker();
     public bool? StartsWithSystem { get => null; set { } }
+
+    /// 平时不进程序坞。设置开着时露出来，去浏览器抄完密码才切得回来。
+    public bool HasWindow
+    {
+        set
+        {
+            var app = Get(objc_getClass("NSApplication"), sel_registerName("sharedApplication"));
+            Send(app, sel_registerName("setActivationPolicy:"), value ? 0 : 1);
+            if (value) Send(app, sel_registerName("activateIgnoringOtherApps:"), 1);
+        }
+    }
+
     public event Action? TalkStarted;
     public event Action? TalkEnded;
     // Mac 上只是试用，没接 Esc 取消。

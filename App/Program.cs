@@ -14,7 +14,7 @@ public static class Program
     [STAThread]
     public static void Main(string[] args) => AppBuilder.Configure<NotchApp>()
         .UsePlatformDetect()
-        .With(new MacOSPlatformOptions { ShowInDock = false })
+        .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
         .StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
 }
 
@@ -23,6 +23,8 @@ public sealed class NotchApp : Application
     /// 这么久没碰键盘鼠标，也没在放东西，就当人不在。
     private static readonly TimeSpan Away = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan Dwell = TimeSpan.FromMilliseconds(400);
+
+    public NotchApp() => Name = "Notch";
 
     private Settings settings = new();
     private ReminderQueue queue = null!;
@@ -99,6 +101,9 @@ public sealed class NotchApp : Application
         // 等窗口都备好再连，第一轮就能报出密码失效。
         Dispatcher.UIThread.Post(() => _ = calendars.RunAsync());
         if (Key is null) OpenSettings();
+        // 已经开着又双击一次图标，就是想看看设置。
+        if (this.TryGetFeature<IActivatableLifetime>() is { } again)
+            again.Activated += (_, e) => { if (e.Kind == ActivationKind.Reopen) OpenSettings(); };
         if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
         Dispatcher.UIThread.Post(() => window.Warm(Pages.Saved(
             [new Event("", "取快递", DateTime.Now) { Location = "驿站" }], [], "几点？", DateTime.Now, _ => { })), DispatcherPriority.Background);

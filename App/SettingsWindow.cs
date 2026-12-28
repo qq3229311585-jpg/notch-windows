@@ -49,6 +49,9 @@ public sealed class SettingsWindow : Window
         RequestedThemeVariant = ThemeVariant.Dark;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Content = cards;
+        Activated += (_, _) => Topmost = false;
+        // 习惯按这两个键关窗口的，别把整个软件关了。
+        KeyDown += (_, e) => { if (e.KeyModifiers == KeyModifiers.Meta && e.Key is Key.W or Key.Q) Close(); };
         account.KeyDown += (_, e) => { if (e.Key == Key.Enter) Submit(); };
         password.KeyDown += (_, e) => { if (e.Key == Key.Enter) Submit(); };
         key.KeyDown += (_, e) => { if (e.Key == Key.Enter) SaveKey(); };
@@ -57,7 +60,7 @@ public sealed class SettingsWindow : Window
     /// 打开设置。已经开着就拿到前面来。
     public static void Open(CalendarSync sync, ISecrets secrets, Func<Settings> settings, Action<Settings> save, IDesktop desktop)
     {
-        if (shown is not null) { shown.Activate(); return; }
+        if (shown is not null) { Raise(shown, desktop); return; }
         var window = shown = new SettingsWindow();
         void Refresh() => window.Show(new(settings(), sync.Calendars, sync.Trouble,
             secrets.Read("qianwen") is not null || Cloud.FindKey(Cloud.KeyFile) is not null,
@@ -93,11 +96,20 @@ public sealed class SettingsWindow : Window
         window.Change += next => { save(next); Refresh(); };
         window.Startup += isOn => { desktop.StartsWithSystem = isOn; Refresh(); };
         sync.Changed += Refresh;
-        window.Closed += (_, _) => { sync.Changed -= Refresh; shown = null; };
+        window.Closed += (_, _) => { sync.Changed -= Refresh; shown = null; desktop.HasWindow = false; };
         Refresh();
         window.Show();
-        window.Activate();
+        Raise(window, desktop);
         _ = sync.RunAsync();
+    }
+
+    /// 系统不一定让它抢到前面，先浮在最上面，轮到它了再放下来。
+    private static void Raise(SettingsWindow window, IDesktop desktop)
+    {
+        window.WindowState = WindowState.Normal;
+        window.Topmost = !window.IsActive;
+        desktop.HasWindow = true;
+        window.Activate();
     }
 
     public void Show(SettingsState next)
