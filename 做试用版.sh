@@ -22,7 +22,7 @@ cat > $app/Contents/Info.plist <<'P'
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>按住 Option + Z 时录下你说的话，松手就停。</string>
+<key>NSMicrophoneUsageDescription</key><string>按住 Ctrl 时录下你说的话，松手就停。</string>
 </dict></plist>
 P
 # 用这台电脑上现成的证书签名，重做以后不用再问一遍麦克风。没有证书就临时签一个。

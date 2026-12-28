@@ -62,7 +62,7 @@ public sealed class NotchApp : Application
         desktop = new MacDesktop();
 #endif
         agenda = new Agenda(Path.Combine(Store.Folder, "events.json"));
-        // 自己试的时候：--hear a.wav b.wav，拿现成的录音当说话。
+        // 自己试的时候：--hear a.wav b.wav，拿现成的录音当麦克风；前面加 --auto 就自己按、自己松。
         var files = life.Args?.SkipWhile(a => a != "--hear").Skip(1).ToList() ?? [];
         microphone = files.Count > 0 ? new FakeMicrophone(files) : desktop.Microphone();
         window = new NotchWindow(desktop) { StaysVisible = settings.Rest == RestMode.Visible };
@@ -81,7 +81,7 @@ public sealed class NotchApp : Application
         life.Exit += (_, _) => { player?.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
         if (life.Args?.Contains("--demo") == true) Demo();
         if (Cloud.FindKey(Cloud.KeyFile) is null) OpenKeyFile();
-        if (files.Count > 0) _ = RehearseAsync(files.Count);
+        if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -253,7 +253,7 @@ public sealed class NotchApp : Application
             if (stop.IsCancellationRequested) return;
             var (title, detail) = e.Trouble switch
             {
-                Trouble.BadKey => ("密钥不能用", "在菜单里点「填密钥」，看看是不是贴错了"),
+                Trouble.BadKey => ("密钥不能用", "点菜单里的「填密钥」看看"),
                 Trouble.NoMoney => ("千问账户没钱了", "充值以后再试"),
                 Trouble.Offline => ("没连上网", "刚才那句还留着"),
                 Trouble.Slow => ("等太久了", "刚才那句还留着"),
@@ -299,6 +299,7 @@ public sealed class NotchApp : Application
                 Show(Pages.Saved(plan.Added, plan.Finished, plan.Question, now, () => { asked = null; if (Save(before) is not null) Tell("撤销了"); }),
                     plan.Question is null ? 6 : 20);
             else if (plan.Question is { } question) Show(Pages.Message(question, $"按住 {desktop.TalkKey} 接着说"), 20);
+            else if (plan.Known.Count > 0) Tell("已经记过了", string.Join("\n", plan.Known.Select(e => $"{e.Title}，{e.When(now)}")));
             else Tell("没听出要记什么", heard);
         }
     }

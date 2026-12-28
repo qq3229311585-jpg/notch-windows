@@ -15,8 +15,10 @@ public sealed class Plan
     public List<Event> Finished { get; } = [];
     /// 改和删，要用户点一下才算。
     public List<Change> Changes { get; } = [];
+    /// 说的跟已经记下的一样，不用动。
+    public List<Event> Known { get; } = [];
     public string? Question { get; internal set; }
-    public bool IsEmpty => Added.Count + Finished.Count + Changes.Count == 0 && Question is null;
+    public bool IsEmpty => Added.Count + Finished.Count + Changes.Count + Known.Count == 0 && Question is null;
 
     /// 反问以后，接着说要用到前面聊的。
     internal JsonArray Messages { get; init; } = [];
@@ -146,7 +148,8 @@ public sealed class Assistant(Cloud cloud)
                             if (Settle(next) is not { } settled) return Ask($"{moved:HH:mm} 已经过了，改到几点？");
                             next = settled;
                         }
-                        if (next == old) return Ask($"{old.Title}，要改成什么？");
+                        // 同一句说了两遍，AI 会当成改，其实没变。
+                        if (next == old) { plan.Known.Add(old); return "本来就是这样，没动。"; }
                         plan.Changes.Add(new(old, next));
                         return "等用户点头。";
                     case "delete_event":

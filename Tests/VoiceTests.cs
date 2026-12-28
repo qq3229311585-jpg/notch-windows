@@ -90,6 +90,14 @@ public class VoiceTests
         Assert.True(Read(("no_action", "{}")).IsEmpty);
     }
 
+    [Fact] public void 说了两遍就是已经记过()
+    {
+        var p = Read(("update_event", """{"id":"e1","start":"2026-12-29 17:30"}"""));
+        Assert.Equal("a", Assert.Single(p.Known).Id);
+        Assert.Empty(p.Changes);
+        Assert.Null(p.Question);
+    }
+
     [Fact] public void 重复的从下一次算起()
     {
         var p = Read(("add_events", """{"events":[{"title":"吃药","start":"2026-12-29 08:00","repeat":"daily"}]}"""));

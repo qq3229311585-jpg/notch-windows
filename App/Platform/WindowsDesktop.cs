@@ -7,8 +7,6 @@ namespace Notch.Platform;
 /// 按住右 Ctrl 说话。单按一个键不能走普通的快捷键登记，要自己听键盘。
 public sealed unsafe partial class WindowsDesktop : IDesktop
 {
-    /// 按住这么久才算，免得碰一下就录音。
-    private static readonly TimeSpan Hold = TimeSpan.FromMilliseconds(400);
     private const int RightControl = 0xA3, Escape = 0x1B;
 
     [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
@@ -28,26 +26,18 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     private static WindowsDesktop? shared;
     private readonly nint hook;
-    private readonly DispatcherTimer holding;
-    private bool isDown, isTalking;
+    private readonly HoldKey talk = new();
 
     public string TalkKey => "右 Ctrl";
     public double TopInset => 0;
     public Microphone Microphone() => new WindowsMicrophone();
-    public event Action? TalkStarted;
-    public event Action? TalkEnded;
-    public event Action? TalkCancelled;
+    public event Action? TalkStarted { add => talk.Started += value; remove => talk.Started -= value; }
+    public event Action? TalkEnded { add => talk.Ended += value; remove => talk.Ended -= value; }
+    public event Action? TalkCancelled { add => talk.Cancelled += value; remove => talk.Cancelled -= value; }
 
     public WindowsDesktop()
     {
         shared = this;
-        holding = new DispatcherTimer { Interval = Hold };
-        holding.Tick += (_, _) =>
-        {
-            holding.Stop();
-            isTalking = true;
-            TalkStarted?.Invoke();
-        };
         hook = SetWindowsHookEx(13, &OnKey, GetModuleHandle(0), 0);
     }
 
@@ -59,7 +49,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
             var key = ((KBDLLHOOKSTRUCT*)l)->Key;
             var down = w is 0x100 or 0x104;
             // 这里要马上返回，不然整台电脑打字都会卡。
-            if (key is RightControl or Escape || shared?.isDown == true)
+            if (key is RightControl or Escape || shared?.talk.IsDown == true)
                 Dispatcher.UIThread.Post(() => shared?.Handle(key, down));
         }
         // 只听不拦，右 Ctrl 原来的用处还在。
@@ -68,24 +58,8 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
 
     private void Handle(int key, bool down)
     {
-        if (key == RightControl)
-        {
-            if (down == isDown) return; // 按住时系统会一直重复报
-            isDown = down;
-            if (down) { holding.Start(); return; }
-            holding.Stop();
-            if (!isTalking) return;
-            isTalking = false;
-            TalkEnded?.Invoke();
-        }
-        else if (down && isDown)
-        {
-            // 跟别的键一起按，是在用快捷键，不是要说话。说话时按 Esc 也走这里。
-            holding.Stop();
-            if (!isTalking) return;
-            isTalking = false;
-            TalkCancelled?.Invoke();
-        }
+        if (key == RightControl) talk.Set(down);
+        else if (down) talk.Interrupt();
     }
 
     public (double X, double Y) Cursor => GetCursorPos(out var p) ? (p.X, p.Y) : (-1, -1);
