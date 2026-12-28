@@ -248,7 +248,7 @@ public sealed class NotchApp : Application
     private void UpdatePill()
     {
 #if WINDOWS
-        ears!.IsWanted = settings.ShowsPlaying && media is not { IsPlaying: true };
+        ears?.IsWanted = settings.ShowsPlaying && media is not { IsPlaying: true };
 #endif
         window.Pill = pill.Update(OnShow, desktop.IsFullscreen, settings, DateTimeOffset.Now);
     }

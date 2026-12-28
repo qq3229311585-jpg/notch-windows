@@ -81,9 +81,11 @@ public static class MediaApps
 
     private static (string Key, string Name, MediaKind? Kind)? Find(string app)
     {
+        // 360chrome 里也有 chrome，对上几个时要最长的那个。
+        (string Key, string Name, MediaKind? Kind)? best = null;
         foreach (var known in Known)
-            if (app.Contains(known.Key, StringComparison.OrdinalIgnoreCase)) return known;
-        return null;
+            if (known.Key.Length > (best?.Key.Length ?? 0) && app.Contains(known.Key, StringComparison.OrdinalIgnoreCase)) best = known;
+        return best;
     }
 
     /// 是看视频、听歌的软件，或者浏览器。不认识的一律不算，游戏、聊天、会议就都挡在外面了。

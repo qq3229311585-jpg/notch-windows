@@ -1,8 +1,5 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Avalonia;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Notch.Core;
 
 namespace Notch.Platform;
@@ -64,7 +61,7 @@ public sealed unsafe partial class WindowsEars : IDisposable
     {
         public int Size, Width, Height;
         public short Planes, Bits;
-        public int Compression, ImageSize, X, Y, Used, Important, Colors;
+        public int Compression, ImageSize, X, Y, Used, Important;
     }
 
     [LibraryImport("shell32", EntryPoint = "SHDefExtractIconW", StringMarshalling = StringMarshalling.Utf16)]
@@ -116,6 +113,8 @@ public sealed unsafe partial class WindowsEars : IDisposable
             {
                 // 拔耳机、换音箱的那一下会报错，下一次再看。同一个错只记一遍。
                 if (trouble != e.Message) Console.Error.WriteLine($"听不到谁在出声：{trouble = e.Message}");
+                // 一直听不到就当安静了，不然会一直露着。
+                Tell(loud.Update([], DateTimeOffset.Now));
             }
     }
 
@@ -235,10 +234,7 @@ public sealed unsafe partial class WindowsEars : IDisposable
             // 很老的图标没有透明度，画出来全是透明的，有颜色的地方补上。
             if (pixels.IndexOfAnyInRange(0x01000000u, uint.MaxValue) < 0)
                 foreach (ref var pixel in pixels) if (pixel != 0) pixel |= 0xFF000000;
-            using var bitmap = new Bitmap(PixelFormat.Bgra8888, AlphaFormat.Premul, (nint)bits, new PixelSize(side, side), new Vector(96, 96), side * 4);
-            var stream = new MemoryStream();
-            bitmap.Save(stream, new PngBitmapEncoderOptions());
-            return stream.ToArray();
+            return AppIcon.Png(pixels, side);
         }
         finally
         {

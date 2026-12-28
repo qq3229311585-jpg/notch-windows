@@ -49,6 +49,12 @@ public class LoudTests
         Assert.Equal((name, MediaKind.Music, true), (session.Title, session.Kind, session.IsPlaying));
     }
 
+    [Theory]
+    [InlineData("360chrome.exe", "360 极速浏览器")] [InlineData("360se.exe", "360 浏览器")] [InlineData("chrome.exe", "Chrome")]
+    [InlineData("SogouExplorer.exe", "搜狗浏览器")] [InlineData("quark.exe", "夸克")] [InlineData("brave.exe", "Brave")]
+    [InlineData("opera.exe", "Opera")] [InlineData("vivaldi.exe", "Vivaldi")] [InlineData("QQBrowser.exe", "QQ 浏览器")] [InlineData("wmplayer.exe", "媒体播放器")]
+    public void 名字不认错(string app, string name) => Assert.Equal(name, MediaApps.NameOf(app));
+
     [Fact] public void 浏览器在开会不露正露着也马上收()
     {
         Assert.Null(Run(0, 30, On("chrome.exe", mic: true)));

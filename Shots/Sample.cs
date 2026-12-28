@@ -1,7 +1,10 @@
 // 画图和录动画用的一天：周一 17:30。
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Notch;
 using Notch.Core;
 
 static class Sample
@@ -57,9 +60,14 @@ static class Sample
             c.DrawEllipse(null, line, new Point(32, 32), 13, 30);
             foreach (var y in new[] { 18, 32, 46 }) c.DrawLine(line, new Point(4, y), new Point(60, y));
         }
-        var stream = new MemoryStream();
-        image.Save(stream, new PngBitmapEncoderOptions());
-        return stream.ToArray();
+        // 跟 Windows 上取到的一样交过去：蓝绿红、预乘过。
+        var pixels = new uint[64 * 64];
+        var pin = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try { image.CopyPixels(new PixelRect(image.PixelSize), pin.AddrOfPinnedObject(), pixels.Length * 4, 64 * 4); }
+        finally { pin.Free(); }
+        if (image.Format == PixelFormat.Rgba8888)
+            foreach (ref var p in pixels.AsSpan()) p = p & 0xFF00FF00 | (p & 0xFF) << 16 | p >> 16 & 0xFF;
+        return AppIcon.Png(pixels, 64);
     }
 
     /// 样例封面：傍晚的山、深蓝的夜、黑白的。
