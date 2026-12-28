@@ -30,7 +30,7 @@ internal sealed class Dav(string account, string password, HttpMessageHandler ha
     private readonly HttpClient http = new(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(15) };
     private Uri? creating;
 
-    /// 用户选的那个日历。只有它里面的东西能写、能删。
+    /// 这一步要写哪个日历，写完就清掉。只有它里面的东西能写、能删。
     public Uri? Writable { get; set; }
 
     public async Task<Uri> FindHomeAsync(CancellationToken stop)

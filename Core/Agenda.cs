@@ -50,11 +50,13 @@ public sealed record Event(string Id, string Title, DateTime Start)
     /// 手机日历里的，只能看和提醒。Calendar 是哪个日历。
     public bool IsReadOnly { get; init; }
     public string? Calendar { get; init; }
-    /// 用户点名要记到的日历。没点名就是 null，记到设置里选的那个。
-    public string? Into { get; init; }
+    /// 放进哪个日历，记的是名字：那个日历可能还没建，电脑也可能还没连 iCloud。没说就是 null，算「生活」。
+    public string? Box { get; init; }
+    /// 传上去以后又说要换个日历。换完就清掉。
+    public string? MoveTo { get; init; }
     /// 显示时用哪个日历的颜色。
     [JsonIgnore]
-    public string? Place => Calendar ?? Into;
+    public string? Place => Calendar ?? Box;
     /// 是在手机上建的。换记事的日历时不抄过去。
     public bool IsFromPhone { get; init; }
     /// 在 iCloud 上的地址和版本。
@@ -358,7 +360,7 @@ public sealed class Agenda
             foreach (var r in Ring(e, start, e.Rings, "", now)) yield return r;
             // 这一次的还没做，也不能耽误下一次提前一天的提醒。
             if (e.Rings[0] > Long && e.After(start) is { } next)
-                foreach (var r in Ring(e, next, [.. e.Rings.Where(m => m > Long)], "+", now)) yield return r;
+                foreach (var r in Ring(e, next, [.. e.Rings.Where(m => m > Long && (start <= now || e.RingAt(next, m) < start))], "+", now)) yield return r;
         }
     }
 

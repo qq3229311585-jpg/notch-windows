@@ -50,6 +50,8 @@ public sealed class NotchApp : Application
 
     private Settings settings = new();
     private ReminderQueue queue = null!;
+    /// 推迟到几点、弹过几次，重开以后接着算。
+    private static readonly string QueueFile = Path.Combine(Store.Folder, "queue.json");
     private IDesktop desktop = null!;
     private NotchWindow window = null!;
 #if WINDOWS
@@ -106,7 +108,13 @@ public sealed class NotchApp : Application
         };
         life.Exit += (_, _) => Console.Error.WriteLine($"退出了：{leftBy ?? "系统要关机或注销"}");
         settings = Settings.Load(Settings.DefaultPath);
-        queue = new ReminderQueue(settings);
+        queue = new ReminderQueue(settings) { Memory = Store.Load<List<Seen>>(QueueFile) ?? [] };
+        queue.Changed += () =>
+        {
+            // 没存上最多是重开后再弹一次，不值得打断他。
+            try { Store.Save(QueueFile, queue.Memory); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"推迟没存上：{e.Message}"); }
+        };
 #if WINDOWS
         desktop = new WindowsDesktop(isOld: life.Args?.Contains("--old-window") == true);
 #else
@@ -217,7 +225,7 @@ public sealed class NotchApp : Application
     private void Synced()
     {
         foreach (var calendar in calendars.Calendars)
-            if (Color.TryParse(calendar.Color, out var color)) Look.Calendars[calendar.Path] = new SolidColorBrush(color);
+            if (Color.TryParse(calendar.Color, out var color)) Look.Calendars[calendar.Path] = Look.Calendars[calendar.Name] = new SolidColorBrush(color);
         Sync();
         var was = isLapsed;
         isLapsed = calendars.Trouble == SyncTrouble.BadPassword;
@@ -380,7 +388,8 @@ public sealed class NotchApp : Application
             if (due != page) return;
             Ring(Chime.Set);
             queue.Snooze(DateTimeOffset.Now, minutes);
-            LeaveAfter(0.9);
+            // 「20 分钟后提醒」要来得及看清。
+            LeaveAfter(1.6);
         };
         due.Fuse.Finished += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Retract(); };
         window.Open(due);
@@ -508,7 +517,7 @@ public sealed class NotchApp : Application
                 stop.ThrowIfCancellationRequested();
                 if (heard.Length == 0) { Tell("没听清", "再说一次"); return; }
             }
-            var plan = await new Assistant(cloud).HearAsync(heard, now, agenda.Open(now), asked, stop);
+            var plan = await new Assistant(cloud).HearAsync(heard, now, agenda.Open(now), asked, stop, calendars.Names);
             // 快的时候也让它转完，不然一闪就过去了。
             if (AtLeast - turning.Elapsed is { Ticks: > 0 } rest) await Task.Delay(rest, stop);
             stop.ThrowIfCancellationRequested();
@@ -547,15 +556,6 @@ public sealed class NotchApp : Application
     {
         var now = DateTime.Now;
         asked = plan.Question is null ? null : plan;
-        // 点名要记到哪个日历。对不上就照平常记，跟他说一声。
-        string? note = null;
-        for (var i = 0; i < plan.Added.Count; i++)
-        {
-            if (!plan.Named.TryGetValue(plan.Added[i].Id, out var name)) continue;
-            if (calendars.Chosen is null) note = "没连手机日历，先记在电脑上";
-            else if (calendars.Named(name) is { } box) plan.Added[i] = plan.Added[i] with { Into = box == calendars.Chosen ? null : box.Path };
-            else note = $"没有叫「{name}」的日历，记到「{calendars.Chosen.Name}」了";
-        }
         // 新记的、做完的直接算数，留几秒能撤销。
         var changes = plan.Added.Select(e => new KeyValuePair<string, Event?>(e.Id, e))
             .Concat(plan.Finished.Select(e => new KeyValuePair<string, Event?>(e.Id, e.Finish(now)))).ToList();
@@ -591,7 +591,7 @@ public sealed class NotchApp : Application
         {
             var count = added.Count + finished.Count;
             Control? page = null;
-            Show(page = Pages.Saved(added, finished, plan.Question ?? note, now, e =>
+            Show(page = Pages.Saved(added, finished, plan.Question, now, e =>
             {
                 if (count == 1) asked = null;
                 if (Save([new(e.Id, before![e.Id])]) is null) return;
@@ -602,8 +602,16 @@ public sealed class NotchApp : Application
                     Wrap(DoneKind.Undone, 0.32);
                 }
                 else ShowSaved([.. added.Where(x => x.Id != e.Id)], [.. finished.Where(x => x.Id != e.Id)]);
-            }, e => calendars.Calendars.FirstOrDefault(c => c.Path == e.Into)?.Name), plan.Question is not null ? 20 : 4 + 2 * count);
+            }, Where), plan.Question is not null ? 20 : 4 + 2 * count);
         }
+    }
+
+    /// 放进了哪个日历，分错了一眼看得出来。没连手机就不写。
+    private string? Where(Event e)
+    {
+        if (calendars.Calendars.Count == 0) return null;
+        var box = e.Box ?? CalendarSync.Fallback;
+        return calendars.Has(box) ? box : $"新建「{box}」";
     }
 
     /// 做完了不写字：等上一页的动作走一下，缩成小药丸打个勾或者缩没，然后收走。鼠标停着也不等。

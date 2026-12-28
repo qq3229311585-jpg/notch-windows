@@ -27,13 +27,11 @@ public sealed class SettingsWindow : Window
     private readonly TextBox account = Input("完整的邮箱，带 @ 的"), password = Input("xxxx-xxxx-xxxx-xxxx", true),
         key = Input("sk- 开头的那一串", true);
     private SettingsState state = null!;
-    private bool isHelpOpen, isListOpen, isBusy, isKeyOpen, isLeaving;
+    private bool isHelpOpen, isBusy, isKeyOpen, isLeaving;
     private string? noAccount, noPassword, trouble;
 
     public event Action<string, string>? Connect;
     public event Action? Disconnect;
-    /// null 是新建「测试」。
-    public event Action<string?>? Choose;
     public event Action<string, bool>? Listen;
     public event Action<string>? KeyTyped;
     public event Action<Settings>? Change;
@@ -77,16 +75,6 @@ public sealed class SettingsWindow : Window
             Refresh();
         };
         window.Disconnect += () => { sync.Disconnect(); Refresh(); };
-        window.Choose += async path =>
-        {
-            if (path is not null) { _ = sync.ChooseAsync(path); Refresh(); return; }
-            window.Wait();
-            SyncTrouble? failed;
-            try { failed = await sync.CreateAsync(); }
-            catch (IOException) { failed = SyncTrouble.Server; }
-            window.Done(failed);
-            Refresh();
-        };
         window.Listen += (path, isOn) => { _ = sync.Listen(path, isOn); Refresh(); };
         window.KeyTyped += typed =>
         {
@@ -142,10 +130,10 @@ public sealed class SettingsWindow : Window
         Build();
     }
 
-    /// 画图和自己试的时候用：点开帮助、下拉。
-    public void Unfold(bool help = false, bool list = false, bool leaving = false)
+    /// 画图和自己试的时候用：点开帮助、要退出。
+    public void Unfold(bool help = false, bool leaving = false)
     {
-        (isHelpOpen, isListOpen, isLeaving) = (help, list, leaving);
+        (isHelpOpen, isLeaving) = (help, leaving);
         Build();
     }
 
@@ -225,19 +213,9 @@ public sealed class SettingsWindow : Window
             yield return Line(state.Trouble is { } failed ? Words(failed) : "正在读日历");
             yield break;
         }
-        var chosen = state.Calendars.FirstOrDefault(c => c.Path == settings.Calendar && c.CanWrite);
-        yield return Line("记到哪个日历", Look.White);
-        yield return Drop(chosen);
-        if (isListOpen) yield return Choices(chosen);
-        if (chosen is null) yield return Line("选一个，才会同步到手机", Look.Tint);
-        if (isBusy) yield return new Panel { Height = 20, Children = { new Swing() } };
-        if (trouble is not null || state.Trouble is not null) yield return Line(trouble ?? Words(state.Trouble!.Value), Wrong);
-        var others = state.Calendars.Where(c => c != chosen).ToList();
-        if (others.Count == 0) yield break;
-        var also = Line("也提醒这些日历里的事", Look.White);
-        also.Margin = new Thickness(0, 8, 0, 0);
-        yield return also;
-        foreach (var c in others)
+        if (state.Trouble is { } wrong) yield return Line(Words(wrong), Wrong);
+        yield return Line("手机上记的事也提醒", Look.White);
+        foreach (var c in state.Calendars)
         {
             var isOn = settings.SkippedCalendars?.Contains(c.Path) != true;
             yield return Row(Named(c), Switch(isOn, () => Listen?.Invoke(c.Path, !isOn)));
@@ -265,32 +243,6 @@ public sealed class SettingsWindow : Window
         }
     }
 
-    private Control Drop(DavCalendar? chosen)
-    {
-        var arrow = new Avalonia.Controls.Shapes.Path
-        {
-            Data = Geometry.Parse(isListOpen ? "M1,6 L6,1 L11,6" : "M1,1 L6,6 L11,1"), Stroke = Look.Dim, StrokeThickness = 1.6,
-            StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center,
-        };
-        return Clickable(Row(chosen is null ? Line("还没选") : Named(chosen), arrow), Field, () => Unfold(list: !isListOpen), new Thickness(12, 0), 36);
-    }
-
-    private Control Choices(DavCalendar? chosen)
-    {
-        var list = new StackPanel();
-        foreach (var c in state.Calendars.Where(c => c.CanWrite))
-            list.Children.Add(Clickable(Named(c), c == chosen ? Over : Brushes.Transparent, () => Pick(c.Path), new Thickness(8, 0), 32));
-        list.Children.Add(Clickable(Line($"新建「{CalendarSync.NewCalendarName}」", Look.Tint), Brushes.Transparent,
-            () => Pick(null), new Thickness(8, 0), 32));
-        return new Border { Background = Field, CornerRadius = new CornerRadius(8), Padding = new Thickness(4), Child = list };
-
-        void Pick(string? path)
-        {
-            (isListOpen, trouble) = (false, null);
-            if (!isBusy) Choose?.Invoke(path);
-        }
-    }
-
     private IEnumerable<Control> Hearing()
     {
         if (state.HasKey && !isKeyOpen)
@@ -304,7 +256,7 @@ public sealed class SettingsWindow : Window
             row.Children.AddRange([key, save]);
             yield return row;
         }
-        yield return Line("说的话会发到阿里云转成文字");
+        yield return Line("说的话、记下的事和日历名字会发到阿里云");
     }
 
     private IEnumerable<Control> Options()

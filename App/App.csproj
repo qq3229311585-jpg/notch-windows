@@ -20,10 +20,14 @@
   </ItemGroup>
   <ItemGroup Condition="!$(TargetFramework.Contains('windows'))">
     <Compile Remove="Platform/Windows*.cs" />
-    <!-- 水滴是给 Windows 合成的，Mac 用系统的原声。 -->
-    <EmbeddedResource Remove="Sounds/Drop.wav" />
+    <!-- 只有 Windows 要带，Mac 上直接用系统里的。 -->
+    <EmbeddedResource Remove="Sounds/Apple/*.wav" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.Contains('windows'))">
     <Compile Remove="Platform/Mac*.cs" />
+  </ItemGroup>
+  <!-- 提示音跟 Mac 刘海一样的原声，先跑 取苹果声音.sh。 -->
+  <ItemGroup Condition="$(TargetFramework.Contains('windows'))">
+    <EmbeddedResource Include="Sounds/Apple/*.wav" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

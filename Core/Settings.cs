@@ -20,8 +20,6 @@ public sealed record Settings
     public bool IsResident { get; init; }
     /// iCloud 账户。专用密码不在这里，在系统的钥匙串里。
     public string? Account { get; init; }
-    /// 记到哪个日历。没选就什么都不往 iCloud 写。
-    public string? Calendar { get; init; }
     /// 这些日历里的事不用提醒。
     public string[]? SkippedCalendars { get; init; }
 

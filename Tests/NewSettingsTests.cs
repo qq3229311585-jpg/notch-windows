@@ -1,13 +1,10 @@
-// 多次提醒、到几点、全天、细一点的重复：先写好的测试，功能做好以前会红。
-// 平时不编译，这样跑：dotnet test Tests -p:NewSettings=true --filter NewSettingsTests
+// 多次提醒、到几点、全天、细一点的重复、AI 自己分日历。
 // 只从外面看：给 AI 填的参数，看弹几次、写给手机的是什么、卡片上怎么写。里面怎么存不管。
 // 参数的名字：remind_before（一个数或几个数）、end、all_day、every、days（mon…sun）、until、times。
-#if NEW_SETTINGS
 using System.Text.Json.Nodes;
 
 public class NewSettingsTests : IDisposable
 {
-    const string Chosen = FakeCloud.Home + "home/";
     static readonly DateTime Soon = DateTime.Today.AddDays(2).AddHours(15);
     readonly string folder = Directory.CreateTempSubdirectory().FullName;
     readonly FakeCloud cloud = new();
@@ -35,10 +32,12 @@ public class NewSettingsTests : IDisposable
         await sync.RunAsync();
     }
 
+    /// 不是测分日历的，都放「家庭」。
+    string? box;
     async Task Connect()
     {
-        Assert.Null(await sync.ConnectAsync("example@icloud.com", FakeCloud.Password));
-        await sync.ChooseAsync(Chosen);
+        box = "家庭";
+        await ConnectOnly();
     }
 
     static Plan Hear(string tool, string args, params Event[] known) => Assistant.Read(new JsonObject
@@ -61,6 +60,7 @@ public class NewSettingsTests : IDisposable
 
     Event Keep(Event e)
     {
+        e = e with { Box = e.Box ?? box };
         agenda.Set([new(e.Id, e)]);
         return e;
     }
@@ -80,7 +80,7 @@ public class NewSettingsTests : IDisposable
         [.. Enumerable.Range(0, count).Select(i => Soon.Date.AddDays(i)).Where(d => agenda.Day(d, DateTime.Now).Count > 0)];
 
     string Only() => Assert.Single(cloud.Files("home")).Value.Text;
-    string[] Lines(string start) => [.. Only().Split("\r\n").Where(l => l.StartsWith(start, StringComparison.Ordinal))];
+    string[] Lines(string start) => [.. Only().Split("BEGIN:VEVENT")[1].Split("\r\n").Where(l => l.StartsWith(start, StringComparison.Ordinal))];
 
     static string Phone(string more, string alarms) =>
         "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Apple Inc.//iOS 18.0//EN\r\nBEGIN:VEVENT\r\nUID:P\r\nDTSTAMP:20260101T000000Z\r\n"
@@ -167,7 +167,7 @@ public class NewSettingsTests : IDisposable
     [InlineData("改备注")]
     public async Task 改别的不盖掉手机上的几次提醒(string what)
     {
-        cloud.Phone("home", "p.ics", Phone("", "-P1D -PT1H -PT10M"));
+        cloud.Phone("home", "p.ics", Phone("X-NOTCH-KIND:EVENT\r\n", "-P1D -PT1H -PT10M"));
         await Connect();
         Change(agenda.Find("P")!, what switch
         {
@@ -180,7 +180,7 @@ public class NewSettingsTests : IDisposable
 
     [Fact] public async Task 真说了改提醒才换掉手机上的()
     {
-        cloud.Phone("home", "p.ics", Phone("", "-P1D -PT1H"));
+        cloud.Phone("home", "p.ics", Phone("X-NOTCH-KIND:EVENT\r\n", "-P1D -PT1H"));
         await Connect();
         Change(agenda.Find("P")!, "\"remind_before\":[30]");
         await sync.RunAsync();
@@ -398,7 +398,7 @@ public class NewSettingsTests : IDisposable
     [InlineData("\"remind_before\":[1440,60,10]", "提前 1 天、1 小时、10 分钟")]
     [InlineData("\"repeat\":\"weekly\",\"every\":2", "每 2 周")]
     [InlineData("\"repeat\":\"daily\",\"every\":3", "每 3 天")]
-    public void 卡片上看得出设了什么(string more, string expected) => Assert.Contains(expected, New(more).Brief(DateTime.Now));
+    public void 卡片上看得出设了什么(string more, string expected) => Assert.Contains(expected, New(more).When(DateTime.Now));
 
     [Fact] public void 卡片上写到几点()
     {
@@ -414,4 +414,3 @@ public class NewSettingsTests : IDisposable
         Assert.DoesNotContain("00:00", text);
     }
 }
-#endif

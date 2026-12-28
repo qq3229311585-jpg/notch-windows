@@ -26,11 +26,12 @@ public sealed partial class WindowsSpeaker : ISpeaker
         if (loaded.TryGetValue((chime, step), out var sound)) return sound;
         var found = chime switch
         {
-            Chime.Todo => FromSystem("Windows Notify Calendar.wav", "Windows Notify.wav"),
-            Chime.Event => FromSystem("Windows Notify System Generic.wav", "Windows Notify.wav"),
+            // 用什么、多大声，都跟 Mac 刘海（和 MacSpeaker）一样，不另外挑。
+            Chime.Todo => Own("Glass.wav", 0.4),
+            Chime.Event => Own("Submarine.wav", 0.4),
             Chime.Tick => Own($"SnoozeTick{step}.wav", 0.22),
             Chime.Set => Own("SnoozeSet.wav", 0.3),
-            _ => Own("Drop.wav", 0.6),
+            _ => Own("Droplet-EncoreInfinitum.wav", 0.6),
         };
         if (found is null) return loaded[(chime, step)] = null;
         var pinned = GC.AllocateArray<byte>(found.Length, pinned: true);
@@ -38,15 +39,7 @@ public sealed partial class WindowsSpeaker : ISpeaker
         return loaded[(chime, step)] = pinned;
     }
 
-    private static byte[]? FromSystem(params ReadOnlySpan<string> names)
-    {
-        foreach (var name in names)
-            try { return File.ReadAllBytes(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Media", name)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        return null;
-    }
-
-    /// PlaySound 不能调音量，所以先把波形本身调小。只认我们自己那几个 16 位的 wav。
+    /// PlaySound 不能调音量，所以先把波形本身调小。只认带在软件里的那几个 16 位的 wav。
     private static byte[]? Own(string name, double volume)
     {
         if (Sounds.Embedded(name) is not { } wav) return null;

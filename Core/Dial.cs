@@ -21,6 +21,18 @@ public sealed class Dial(int count)
     /// 过了这个点还没动，就算松手。
     private TimeSpan? settleAt;
 
+    /// 鼠标移出去多久才定下，手抖滑出去一下不算。
+    private static readonly TimeSpan Leaving = TimeSpan.FromMilliseconds(300);
+    private bool isHeld;
+
+    /// 鼠标还在上面：一直等着他调，不管停多久都不定。移出去才按停着的那格定下。
+    public void Hold(bool isOver, TimeSpan now)
+    {
+        if (isOver == isHeld) return;
+        isHeld = isOver;
+        if (!isOver && settleAt is not null) settleAt = now + Leaving;
+    }
+
     public int Index { get; private set; }
     /// 离下一格还差多少，-1 到 1。
     public double Pull => moved / Distance;
@@ -88,7 +100,10 @@ public sealed class Dial(int count)
 
     public void Tick(TimeSpan now)
     {
-        if (now >= settleAt) Settle();
+        if (!(now >= settleAt)) return;
+        if (!isHeld) { Settle(); return; }
+        // 手停了、鼠标还在：光点回到那一格正中间，接着往哪边滑都一样跟手。
+        moved = 0;
     }
 
     private void Move(int index)

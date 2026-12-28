@@ -284,7 +284,7 @@ public class FuseLine : Moving
         Height = 2;
     }
 
-    public bool IsHeld
+    public virtual bool IsHeld
     {
         get => isHeld;
         set { isHeld = value; Wake(); }
@@ -344,6 +344,12 @@ public sealed class Ruler : FuseLine
     }
 
     public bool IsPending => dial.IsPending;
+    /// 鼠标在上面就一直停着。
+    public override bool IsHeld
+    {
+        get => base.IsHeld;
+        set { dial.Hold(value, Look.Clock); base.IsHeld = value; }
+    }
     /// 刻度露出来了、收回去了。
     public event Action? Morphed;
 
@@ -380,7 +386,7 @@ public sealed class Ruler : FuseLine
     }
 
     protected override bool IsMoving =>
-        base.IsMoving || dial.IsPending || hop < Hop || glow < Glow || pull != dial.Pull || shown != (isRuler ? 1 : 0);
+        base.IsMoving || (dial.IsPending && (!IsHeld || dial.Pull != 0)) || hop < Hop || glow < Glow || pull != dial.Pull || shown != (isRuler ? 1 : 0);
 
     protected override void Advance(double seconds)
     {
@@ -405,8 +411,8 @@ public sealed class Ruler : FuseLine
         dial.Jump(nearest);
     }
 
-    private Avalonia.Media.TextFormatting.TextLayout Words(string text, IBrush color) => new(
-        text, new Typeface(this.GetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty)), 14, color);
+    private Avalonia.Media.TextFormatting.TextLayout Words(string text, IBrush color, bool isBig = false) => new(
+        text, new Typeface(this.GetValue(Avalonia.Controls.Documents.TextElement.FontFamilyProperty), weight: isBig ? FontWeight.SemiBold : FontWeight.Normal), isBig ? 17 : 14, color);
 
     public override void Render(DrawingContext c)
     {
@@ -436,8 +442,9 @@ public sealed class Ruler : FuseLine
                 new Rect(at + Math.Min(stretch, 0) - size / 2, 1 - size / 2, size + Math.Abs(stretch), size), size / 2, size / 2);
             for (var i = 1; i < stops.Length; i++)
             {
-                using var number = Words($"{ReminderQueue.SnoozeMinutes[i - 1]}", i == dial.Index ? Look.White : Look.Dim);
-                number.Draw(c, new Point(stops[i] - number.Width / 2, 9));
+                using var number = Words($"{ReminderQueue.SnoozeMinutes[i - 1]}", i == dial.Index ? Look.White : Look.Dim, i == dial.Index);
+                // 停在哪一格，那个数字大一号。最后一个别伸到线外面。
+                number.Draw(c, new Point(Math.Min(stops[i] - number.Width / 2, Bounds.Width - number.Width), i == dial.Index ? 7 : 9));
             }
         }
     }

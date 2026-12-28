@@ -10,6 +10,7 @@ export to=out/Notch-Windows
 trial=false
 [[ $1 == --测试 ]] && to=out/Notch-Windows-Test && trial=true
 rm -rf $to $to.zip
+zsh 取苹果声音.sh
 dotnet publish App -f net10.0-windows10.0.19041.0 -r win-x64 -c Release --self-contained \
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true \
     -p:EnableCompressionInSingleFile=true -p:DebugType=none -p:Trial=$trial -o $to

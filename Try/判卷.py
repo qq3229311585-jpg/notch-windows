@@ -7,6 +7,8 @@ def fits(want, got, key):
     if key in ('has',): return want in got.get('title', '')
     if key == 'location': return want in (got.get('location') or '')
     v = got.get(key)
+    # 说得通的名字有好几个。
+    if key == 'calendar': return v in want if isinstance(want, list) else v == want
     if key == 'remind_before':
         tidy = lambda x: sorted(set(x if isinstance(x, list) else [x] if x is not None else []), reverse=True)
         return tidy(want) == tidy(v)
@@ -15,7 +17,7 @@ def fits(want, got, key):
     if key == 'end' and got.get('all_day', want and len(want) == 10): return (v or '')[:10] == want[:10]
     return v == want
 # 没说的不许自己加。
-EXTRA = {'end': None, 'all_day': False, 'every': 1, 'days': [], 'until': None, 'times': None, 'remind_before': [], 'repeat': 'none', 'calendar': None}
+EXTRA = {'end': None, 'all_day': False, 'every': 1, 'days': [], 'until': None, 'times': None, 'remind_before': [], 'repeat': 'none'}
 def same(want, got):
     # 每周那天跟开始那天是同一天，写不写都一样。
     if len(got.get('days') or []) == 1 and got.get('start'):
@@ -35,7 +37,7 @@ for row in sheet:
         if want['tool'] == 'add_events':
             got = [e for c in hit for e in c[1].get('events', [])]
             if len(got) != len(want['events']): why.append(f"要 {len(want['events'])} 件，记了 {len(got)} 件")
-            for w, g in zip(sorted(want['events'], key=lambda e: e['start']), sorted(got, key=lambda e: e.get('start', ''))): why += same(w, g)
+            for w, g in zip(sorted(want['events'], key=lambda e: e.get('start', '')), sorted(got, key=lambda e: e.get('start', ''))): why += same(w, g)
             left = [c for c in left if c[0] != 'add_events']
         elif not hit: why.append(f"没有 {want['tool']}")
         else:

@@ -133,6 +133,29 @@ public class VoiceTests
         Assert.NotNull(Read(("add_events", """{"events":[{"kind":"todo","title":"交表","start":"2027-01-06"}]}""")).Question);
     }
 
+    [Fact] public void 多久以后由这边加精确到秒()
+    {
+        var now = Now.AddSeconds(50);
+        Event After(string more) => Assert.Single(Assistant.Read(Says(("add_events", $$"""{"events":[{"kind":"todo","title":"关火","start":"2026-12-29 14:21",{{more}}}]}""")), [], [], now).Added);
+        Assert.Equal(now.AddSeconds(10), After("\"after_seconds\":10").Start);
+        Assert.Equal(now.AddSeconds(60), After("\"after_seconds\":60").Start);
+        Assert.Equal(new(2026, 12, 29, 14, 21, 0), After("\"after_seconds\":0").Start);
+    }
+
+    [Fact] public void 日历的名字认得改日历要点头()
+    {
+        Assert.Equal("工作", Added("\"calendar\":\"工作日历\"").Box);
+        Assert.Null(Added("\"calendar\":\" \"").Box);
+        var e = new Event("a", "开会", Now.AddHours(1)) { Box = "生活", Href = "/x/a.ics" };
+        Plan Move(string to, Event old) => Assistant.Read(Says(("update_event", $$"""{"id":"e1","calendar":"{{to}}"}""")), [], new() { ["e1"] = old }, Now);
+        Assert.Equal(("工作", "工作"), (Move("工作", e).Changes[0].After!.Box, Move("工作", e).Changes[0].After!.MoveTo));
+        Assert.Null(Move("工作", e with { Href = null }).Changes[0].After!.MoveTo);
+        Assert.Single(Move("生活", e).Known);
+        // 只给名字；没给单子的时候一个字都不多。
+        Assert.Contains("\n现有的日历：生活、工作\n", Assistant.Describe("x", Now, new Dictionary<string, Event>(), ["生活", "工作"]));
+        Assert.DoesNotContain("现有的日历", Assistant.Describe("x", Now, new Dictionary<string, Event>()));
+    }
+
     [Fact] public void 改细设置时没提到的照旧()
     {
         var lesson = new Event("a", "上课", new(2026, 12, 29, 19, 0, 0)) { Kind = Kind.Event, Minutes = 90, Repeat = Repeat.Weekly, Days = Days.Tuesday | Days.Thursday, Alerts = "60,10" };
@@ -367,6 +390,42 @@ public class AgendaTests : IDisposable
         Assert.Equal(e with { IsDirty = true }, new Agenda(Path_).Find("a"));
         File.WriteAllText(Path_, """[{"Id":"a","Title":"开会","Start":"2026-12-29T17:00:00","RemindBefore":20}]""");
         Assert.Equal([20], new Agenda(Path_).Find("a")!.Rings);
+    }
+
+    [Fact] public void 推迟以后重开还是按说好的时间弹()
+    {
+        var at = new DateTimeOffset(Now);
+        var agenda = With(E("a", Now));
+        var q = new ReminderQueue(new());
+        var saves = 0;
+        q.Changed += () => saves++;
+        q.Update(agenda.Reminders(Now));
+        Assert.NotNull(q.Tick(at, default));
+        q.Snooze(at.AddSeconds(10), 20);
+        Assert.Equal(2, saves);
+        Store.Save(Path.Combine(folder, "queue.json"), q.Memory);
+
+        var again = new ReminderQueue(new()) { Memory = Store.Load<List<Seen>>(Path.Combine(folder, "queue.json"))! };
+        again.Update(agenda.Reminders(Now.AddMinutes(1)));
+        Assert.Null(again.Tick(at.AddMinutes(1), default));
+        Assert.Null(again.Tick(at.AddMinutes(20), default));
+        Assert.Equal("a", again.Tick(at.AddMinutes(20.2), default)?.Id);
+    }
+
+    [Fact] public void 弹过的重开不会马上又弹改了时间的照弹()
+    {
+        var at = new DateTimeOffset(Now);
+        var q = new ReminderQueue(new());
+        q.Update(With(E("a", Now), E("b", Now, Kind.Event)).Reminders(Now));
+        q.Tick(at, default); q.Ignore(at);
+        q.Tick(at, default); q.Ignore(at);
+        var again = new ReminderQueue(new()) { Memory = q.Memory };
+        again.Update(With(E("a", Now), E("b", Now, Kind.Event)).Reminders(Now));
+        Assert.Null(again.Tick(at.AddMinutes(1), default));
+        Assert.Equal("a", again.Tick(at.AddMinutes(11), default)?.Id);
+        var moved = new ReminderQueue(new()) { Memory = q.Memory };
+        moved.Update(With(E("a", Now.AddMinutes(2))).Reminders(Now));
+        Assert.Equal("a", moved.Tick(at.AddMinutes(2), default)?.Id);
     }
 
     [Fact] public void 日程没人理也不再弹第二次()

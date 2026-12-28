@@ -8,7 +8,4 @@
     <Using Include="Xunit" />
     <Using Include="Notch.Core" />
   </ItemGroup>
-  <PropertyGroup Condition="'$(NewSettings)' == 'true'">
-    <DefineConstants>$(DefineConstants);NEW_SETTINGS</DefineConstants>
-  </PropertyGroup>
 </Project>

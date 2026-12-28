@@ -1150,7 +1150,9 @@
      {
       "has": "会",
       "start": "2026-12-30 10:00",
-      "calendar": "工作"
+      "calendar": [
+       "工作"
+      ]
      }
     ]
    }
@@ -1167,6 +1169,480 @@
      {
       "has": "跑步",
       "start": "2026-12-30 15:00"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 74,
+  "kind": "多次提醒",
+  "say": "后天下午三点开会，提前一天、一小时和十分钟各提醒我一次",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-31 15:00",
+      "remind_before": [
+       1440,
+       60,
+       10
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 75,
+  "kind": "多次提醒",
+  "say": "明天五点提醒我交材料，提前半小时也叫我一下",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "材料",
+      "start": "2026-12-30 17:00",
+      "kind": "todo",
+      "remind_before": [
+       30,
+       0
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 76,
+  "kind": "只说一次",
+  "say": "明天下午四点开会，提前二十分钟提醒我",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-30 16:00",
+      "remind_before": [
+       20
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 77,
+  "kind": "到几点",
+  "say": "明天下午两点到四点半培训",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "培训",
+      "start": "2026-12-30 14:00",
+      "end": "2026-12-30 16:30",
+      "kind": "event"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 78,
+  "kind": "到几点",
+  "say": "周五上午九点考试，考两个小时",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "考",
+      "start": "2027-01-01 09:00",
+      "end": "2027-01-01 11:00"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 79,
+  "kind": "全天",
+  "say": "下周三全天出差",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "出差",
+      "start": "2027-01-06",
+      "all_day": true
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 80,
+  "kind": "不是全天",
+  "say": "明天提醒我交表",
+  "expect": [
+   {
+    "tool": "ask_user"
+   }
+  ]
+ },
+ {
+  "no": 81,
+  "kind": "重复",
+  "say": "每周二和周四晚上七点上瑜伽课",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "瑜伽",
+      "start": "2026-12-29 19:00",
+      "repeat": "weekly",
+      "days": [
+       "tue",
+       "thu"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 82,
+  "kind": "重复",
+  "say": "从明天起每天早上八点吃药，吃到一月五号",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "药",
+      "start": "2026-12-30 08:00",
+      "repeat": "daily",
+      "until": "2027-01-05"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 83,
+  "kind": "重复",
+  "say": "从明天起每天早上八点吃药，一共吃五次",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "药",
+      "start": "2026-12-30 08:00",
+      "repeat": "daily",
+      "times": 5
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 84,
+  "kind": "改提醒",
+  "say": "看牙医那个改成提前一天和两小时提醒",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e2",
+    "remind_before": [
+     1440,
+     120
+    ]
+   }
+  ]
+ },
+ {
+  "no": 85,
+  "kind": "改重复",
+  "say": "取包裹改成每天都提醒",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e1",
+    "repeat": "daily"
+   }
+  ]
+ },
+ {
+  "no": 86,
+  "kind": "分日历",
+  "say": "明天上午十点开项目会",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "会",
+      "start": "2026-12-30 10:00",
+      "calendar": [
+       "工作"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 87,
+  "kind": "分日历",
+  "say": "明天下午六点去取干洗的衣服",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "衣服",
+      "start": "2026-12-30 18:00",
+      "calendar": [
+       "生活"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 88,
+  "kind": "分日历",
+  "say": "每周二晚上七点上英语课",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "英语",
+      "start": "2026-12-29 19:00",
+      "repeat": "weekly",
+      "calendar": [
+       "学习",
+       "课程",
+       "教育"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 89,
+  "kind": "分日历",
+  "say": "每周三晚上八点去健身房健身",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "健身",
+      "start": "2026-12-30 20:00",
+      "repeat": "weekly",
+      "calendar": [
+       "健康",
+       "运动",
+       "健身"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 90,
+  "kind": "分日历",
+  "say": "后天上午九点看中医",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "中医",
+      "start": "2026-12-31 09:00",
+      "calendar": [
+       "健康",
+       "医疗",
+       "生活"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 91,
+  "kind": "分日历",
+  "say": "明天上午九点还信用卡",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "信用卡",
+      "start": "2026-12-30 09:00",
+      "calendar": [
+       "生活"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 92,
+  "kind": "分日历",
+  "say": "周六下午三点带孩子去公园",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "公园",
+      "start": "2027-01-02 15:00",
+      "calendar": [
+       "家庭",
+       "生活"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 93,
+  "kind": "分日历",
+  "say": "明天下午三点跟客户吃饭，记到家庭日历里",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "饭",
+      "start": "2026-12-30 15:00",
+      "calendar": [
+       "家庭"
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 94,
+  "kind": "分日历",
+  "say": "明天下午三点交周报",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "周报",
+      "start": "2026-12-30 15:00",
+      "calendar": [
+       "工作"
+      ]
+     }
+    ]
+   }
+  ],
+  "boxes": []
+ },
+ {
+  "no": 95,
+  "kind": "分日历",
+  "say": "明天下午三点交周报",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "周报",
+      "start": "2026-12-30 15:00",
+      "calendar": [
+       "公司的事"
+      ]
+     }
+    ]
+   }
+  ],
+  "boxes": [
+   "家里",
+   "公司的事",
+   "生活"
+  ]
+ },
+ {
+  "no": 96,
+  "kind": "分日历",
+  "say": "把看牙医放到家庭日历里",
+  "expect": [
+   {
+    "tool": "update_event",
+    "id": "e2",
+    "calendar": "家庭"
+   }
+  ]
+ },
+ {
+  "no": 97,
+  "kind": "多久以后",
+  "say": "十秒钟之后提醒我关火",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "火",
+      "after_seconds": 10,
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 98,
+  "kind": "多久以后",
+  "say": "一分钟后提醒我喝水",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "水",
+      "after_seconds": 60,
+      "kind": "todo"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "no": 99,
+  "kind": "多久以后",
+  "say": "一个半小时后叫我出门",
+  "expect": [
+   {
+    "tool": "add_events",
+    "events": [
+     {
+      "has": "出门",
+      "after_seconds": 5400
      }
     ]
    }

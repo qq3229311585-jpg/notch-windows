@@ -114,7 +114,7 @@ public static class Pages
         foreach (var e in all)
         {
             var isDone = finished.Contains(e);
-            // 点了名的要写出记到了哪个日历，听错了一眼看得出来。
+            // 放进了哪个日历也写上，分错了好撤销。
             var detail = isDone ? "做完了" : string.Join(" · ", new[] { e.Brief(now), box?.Invoke(e), e.Location?.Trim() }.Where(s => !string.IsNullOrWhiteSpace(s)));
             var words = new StackPanel
             {
@@ -181,6 +181,7 @@ public sealed class ConfirmPage : Panel, IShaped
                     ? will[clock..] : will, 14));
                 if (before.Alerts != after.Alerts) words.Children.Add(Turn(before.Told, after.Told, 14));
                 if (before.Location != after.Location) words.Children.Add(Turn(before.Location, after.Location, 14));
+                if (before.Box != after.Box) words.Children.Add(Turn(before.Box is { } b ? $"{b}日历" : null, $"{after.Box}日历", 14));
                 if (before.Note != after.Note) words.Children.Add(Turn(before.Note, after.Note, 14));
             }
             rows.Children.Add(Pages.Line(Pages.Sign(before, isAlone: changes.All(c => c.Before.Kind == before.Kind)), words, null));
@@ -332,7 +333,12 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         ruler.Chosen += index => Dispatcher.UIThread.Post(() =>
         {
             if (isOver) return;
+            // 停在起点就是没推迟，变回倒计时。
             if (index == 0) { ruler.IsRuler = false; return; }
+            // 定下了：刻度收走，只留一句定在几分钟，一眼看清。
+            ruler.IsRuler = false;
+            Fuse.Opacity = 0;
+            time.Set($"{ReminderQueue.SnoozeMinutes[index - 1]} 分钟后提醒", Look.White);
             isOver = true;
             Fuse.IsHeld = true;
             Snoozed?.Invoke(ReminderQueue.SnoozeMinutes[index - 1]);

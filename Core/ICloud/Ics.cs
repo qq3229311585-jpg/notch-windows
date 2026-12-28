@@ -15,7 +15,7 @@ internal static class Ics
         Approx = "X-NOTCH-APPROX", Phone = "X-NOTCH-PHONE", DoneUntil = "X-NOTCH-DONE-UNTIL", Stamp = "yyyyMMdd'T'HHmmss";
 
     /// Simple 是 null：这件的重复方式我们表达不了，只能照着一次一次地看。Times 是这段时间里的每一次。
-    public sealed record Item(string Uid, bool IsOurs, Event? Simple, TimeSpan Length, IReadOnlyList<Event> Times);
+    public sealed record Item(string Uid, bool IsOurs, bool IsFromPhone, Event? Simple, TimeSpan Length, IReadOnlyList<Event> Times);
 
     public static Item? Read(string text, DateTime from, DateTime to)
     {
@@ -32,7 +32,7 @@ internal static class Ics
             .Select(o => (Event: (CalendarEvent)o.Source, At: Local(o.Period.StartTime)))
             .Where(o => o.Event.DtStart!.HasTime && o.Event.Status != "CANCELLED")
             .Select(o => From(o.Event, uid) with { Start = o.At }).ToList();
-        return new(uid, main.Properties.ContainsKey(Kind_), main.Status != "CANCELLED" ? repeat : null, Length(main) ?? first.Lasts, times);
+        return new(uid, main.Properties.ContainsKey(Kind_), first.IsFromPhone, main.Status != "CANCELLED" ? repeat : null, Length(main) ?? first.Lasts, times);
     }
 
     private static TimeSpan? Length(CalendarEvent e) =>

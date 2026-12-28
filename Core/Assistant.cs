@@ -17,8 +17,6 @@ public sealed class Plan
     public List<Change> Changes { get; } = [];
     /// 说的跟已经记下的一样，不用动。
     public List<Event> Known { get; } = [];
-    /// 点名要记到哪个日历：哪件事、说的什么名字。对不对得上由外面看。
-    public Dictionary<string, string> Named { get; } = [];
     public string? Question { get; internal set; }
     public bool IsEmpty => Added.Count + Finished.Count + Changes.Count + Known.Count == 0 && Question is null;
 
@@ -37,7 +35,7 @@ public sealed class Assistant(Cloud cloud)
     private static readonly JsonArray Tools = (JsonArray)JsonNode.Parse(Resource("tools.json"))!;
 
     /// before 是刚反问过的那一轮，这句就是回答。
-    public async Task<Plan> HearAsync(string say, DateTime now, IReadOnlyList<Event> open, Plan? before, CancellationToken stop)
+    public async Task<Plan> HearAsync(string say, DateTime now, IReadOnlyList<Event> open, Plan? before, CancellationToken stop, IReadOnlyList<string>? boxes = null)
     {
         Dictionary<string, Event> names;
         JsonArray messages;
@@ -59,7 +57,7 @@ public sealed class Assistant(Cloud cloud)
             messages =
             [
                 new JsonObject { ["role"] = "system", ["content"] = Prompt },
-                new JsonObject { ["role"] = "user", ["content"] = Describe(say, now, names) },
+                new JsonObject { ["role"] = "user", ["content"] = Describe(say, now, names, boxes) },
             ];
         }
         var reply = await cloud.AskAsync(messages, Tools, stop);
@@ -67,7 +65,7 @@ public sealed class Assistant(Cloud cloud)
     }
 
     /// 给 AI 看的：现在几点、日期表、已经记下的、用户说的。日期不让它自己算。
-    internal static string Describe(string say, DateTime now, IReadOnlyDictionary<string, Event> names)
+    internal static string Describe(string say, DateTime now, IReadOnlyDictionary<string, Event> names, IReadOnlyList<string>? boxes = null)
     {
         var text = new StringBuilder($"现在：{now:yyyy-MM-dd HH:mm} 周{Event.Week(now)}\n\n日期表：\n");
         var monday = now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7));
@@ -88,6 +86,8 @@ public sealed class Assistant(Cloud cloud)
             text.Append(extra.Length > 0 ? $"（{extra}）\n" : "\n");
         }
         if (names.Count == 0) text.Append("（没有）\n");
+        // 只给名字，日历里别的事不给。
+        if (boxes is not null) text.Append($"\n现有的日历：{(boxes.Count > 0 ? string.Join("、", boxes.Take(30).Select(OneLine)) : "（没有）")}\n");
         return text.Append($"\n用户说的话：\n{say}").ToString();
     }
 
@@ -139,15 +139,16 @@ public sealed class Assistant(Cloud cloud)
                             if (item is not JsonObject one) continue;
                             var title = Title(one) ?? "提醒";
                             var isAllDay = Flag(one, "all_day") == true;
-                            if (Time(one, "start", isAllDay) is not { } start) { results.Add(Ask($"{title}，要几点？")); continue; }
+                            // 「十秒后」「过一分钟」由这里加，AI 只看得到几点几分，加不准。
+                            var after = one["after_seconds"] is JsonValue s && s.TryGetValue<int>(out var seconds) && seconds is > 0 and < 7 * 24 * 3600 ? seconds : 0;
+                            if ((after > 0 && !isAllDay ? now.AddSeconds(after) : Time(one, "start", isAllDay)) is not { } start) { results.Add(Ask($"{title}，要几点？")); continue; }
                             var fresh = Detail(Fill(new Event(Guid.NewGuid().ToString("N"), title, start)
                             {
                                 Kind = isAllDay ? Kind.Event : Sort(one) ?? Kind.Todo,
-                                Approx = !isAllDay && Flag(one, "approx") == true, IsAllDay = isAllDay,
+                                Approx = !isAllDay && Flag(one, "approx") == true, IsAllDay = isAllDay, Box = Box(one),
                             }, one), one);
                             if (Settle(fresh) is not { } ok) { results.Add(Ask($"{title}，{start:HH:mm} 已经过了，改到几点？")); continue; }
                             plan.Added.Add(ok);
-                            if (Text(one, "calendar") is { } box) plan.Named[ok.Id] = box;
                             var name = $"e{names.Count + 1}";
                             names[name] = ok;
                             results.Add($"「{title}」已记下，编号 {name}。");
@@ -169,6 +170,8 @@ public sealed class Assistant(Cloud cloud)
                             next = next with { Start = moved, Approx = false, DoneUntil = null, IsShelved = false };
                         }
                         next = Detail(next, a);
+                        // 已经传到手机上的，记着要搬家。
+                        if (Box(a) is { } to && to != old.Box) next = next with { Box = to, MoveTo = old.Href is null ? null : to };
                         // 时间、重复动过的，重新找下一次是哪天。
                         if (a["start"] is not null || (next.Repeat, next.Every, next.Days, next.Until) != (old.Repeat, old.Every, old.Days, old.Until))
                         {
@@ -214,6 +217,9 @@ public sealed class Assistant(Cloud cloud)
     }
 
     private static string? Text(JsonObject a, string name) => (string?)a[name] is { } s && s.Trim().Length > 0 ? OneLine(s.Trim()) : null;
+    /// 日历的名字，「工作日历」就是「工作」。
+    private static string? Box(JsonObject a) =>
+        Text(a, "calendar")?.Replace("日历", "").Trim() is { Length: > 0 } t ? t[..Math.Min(t.Length, 20)] : null;
     private static string? Title(JsonObject a) => Text(a, "title") is { } t ? t[..Math.Min(t.Length, TitleLimit)] : null;
     private static Kind? Sort(JsonObject a) => (string?)a["kind"] switch { "event" => Kind.Event, "todo" => Kind.Todo, _ => null };
     private static bool? Flag(JsonObject a, string name) => a[name] is JsonValue v && v.TryGetValue<bool>(out var yes) ? yes : null;

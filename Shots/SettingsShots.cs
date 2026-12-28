@@ -15,15 +15,13 @@ static class SettingsShots
         var calendars = new[] { Make("家庭", "#1BADF8"), Make("工作", "#FF9500"), Make("同事共享的排班和会议室预订日历（只能看）", "#CB30E0", false) };
         var off = new SettingsState(new(), [], null, false, false, false);
         var on = off with { Settings = new Settings { Account = "example@icloud.com" }, Calendars = calendars, HasKey = true };
-        var chosen = on with { Settings = on.Settings with { Calendar = calendars[0].Path, SkippedCalendars = [calendars[2].Path] } };
+        var chosen = on with { Settings = on.Settings with { SkippedCalendars = [calendars[2].Path] } };
         Shoot("1-没连", off, _ => { });
         Shoot("2-缺东西", off, w => w.Submit());
         Shoot("3-怎么弄", off, w => w.Unfold(help: true));
         Shoot("4-连接中", off, w => w.Wait());
         Shoot("5-密码不对", off, w => w.Done(SyncTrouble.BadPassword));
         Shoot("6-正在读", on with { Calendars = [] }, _ => { });
-        Shoot("7-还没选", on, _ => { });
-        Shoot("8-下拉", chosen, w => w.Unfold(list: true));
         Shoot("9-选好了", chosen with { StartsWithSystem = null, HasNotch = true }, _ => { });
         Shoot("10-没网", chosen with { Trouble = SyncTrouble.Offline }, _ => { });
         Shoot("11-密码失效", chosen with { Trouble = SyncTrouble.BadPassword }, _ => { });

@@ -17,6 +17,9 @@ public sealed record Reminder(string Id, string Title, DateTimeOffset Due, strin
 /// 弹出来那一刻，外面是什么情况。
 public readonly record struct Surroundings(bool IsFullscreen, bool IsAway);
 
+/// 一条提醒弹到哪一步了，存在电脑上，重开以后接着算。Due 对得上才算同一次。
+public sealed record Seen(string Id, DateTimeOffset Due, DateTimeOffset Next, int Shows, bool IsDone);
+
 /// 决定什么时候弹哪一条。只管规矩，不碰界面，也不自己看表，所以好测。
 public sealed class ReminderQueue(Settings settings)
 {
@@ -38,6 +41,19 @@ public sealed class ReminderQueue(Settings settings)
     }
 
     private readonly Dictionary<string, Entry> entries = [];
+    /// 上次关掉以前的，等提醒读进来再对上。
+    private Dictionary<string, Seen> remembered = [];
+
+    /// 弹过的、推迟过的。没动过的不用记。
+    public IReadOnlyList<Seen> Memory
+    {
+        get => [.. entries.Values.Where(e => e.Shows > 0 || e.IsDone || e.Next != e.Reminder.Due)
+            .Select(e => new Seen(e.Reminder.Id, e.Reminder.Due, e.Next, e.Shows, e.IsDone))];
+        init => remembered = value.DistinctBy(s => s.Id).ToDictionary(s => s.Id);
+    }
+
+    /// Memory 变了，该存了。
+    public event Action? Changed;
 
     public Settings Settings { get; set; } = settings;
     public Reminder? Current { get; private set; }
@@ -50,8 +66,11 @@ public sealed class ReminderQueue(Settings settings)
         foreach (var r in fresh.Values)
         {
             if (entries.TryGetValue(r.Id, out var entry) && entry.Reminder.Due == r.Due) entry.Reminder = r;
-            else entries[r.Id] = new Entry(r);
+            else entries[r.Id] = remembered.GetValueOrDefault(r.Id) is { } was && was.Due == r.Due
+                ? new Entry(r) { Next = was.Next, Shows = was.Shows, IsDone = was.IsDone } : new Entry(r);
         }
+        // 只在刚打开时对一次。
+        remembered = [];
         if (Current is null) return;
         // 正弹着的那条在别处删了或改了时间，就收走。
         Current = entries.TryGetValue(Current.Id, out var now) && now.Reminder.Due == Current.Due ? now.Reminder : null;
@@ -70,7 +89,11 @@ public sealed class ReminderQueue(Settings settings)
             .MinBy(e => (e.Next, e.Reminder.Id));
         if (entry is null) return null;
         entry.Shows++;
-        return Current = entry.Reminder;
+        // 弹着的时候关掉软件，也算弹过一次了，过一会儿才再弹。
+        entry.Next = now + Again;
+        Current = entry.Reminder;
+        Changed?.Invoke();
+        return Current;
     }
 
     /// 停够了没人理。
@@ -96,5 +119,6 @@ public sealed class ReminderQueue(Settings settings)
         if (Current is null) return;
         if (entries.TryGetValue(Current.Id, out var entry)) change(entry);
         Current = null;
+        Changed?.Invoke();
     }
 }

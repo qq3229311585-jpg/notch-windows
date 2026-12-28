@@ -24,7 +24,7 @@ if (args[1] == "说")
     Plan? plan = null;
     foreach (var say in args[2..])
     {
-        plan = await assistant.HearAsync(say, now, open, plan, default);
+        plan = await assistant.HearAsync(say, now, open, plan, default, ["生活", "工作", "家庭"]);
         Console.WriteLine($"「{say}」");
         foreach (var e in plan.Added) Console.WriteLine($"  记 {e.Title} | {e.When(now)} | {e.Location} | {e.Note}");
         foreach (var e in plan.Finished) Console.WriteLine($"  做完 {e.Title}");
@@ -43,7 +43,8 @@ await Parallel.ForAsync(0, paper.Count, new ParallelOptions { MaxDegreeOfParalle
 {
     var item = paper[i]!;
     var clock = Stopwatch.StartNew();
-    var plan = await assistant.HearAsync((string)item["say"]!, now, item["more"] is null ? open : more, null, stop);
+    var plan = await assistant.HearAsync((string)item["say"]!, now, item["more"] is null ? open : more, null, stop,
+        item["boxes"] is JsonArray own ? [.. own.Select(b => (string)b!)] : ["生活", "工作", "家庭"]);
     sheet[i] = new JsonObject
     {
         ["no"] = item["no"]!.DeepClone(), ["seconds"] = clock.Elapsed.TotalSeconds,

@@ -148,6 +148,36 @@ public class DialTests
         Assert.Equal(1, dial.Index);
     }
 
+    [Fact] public void 鼠标还在上面就一直等移出去才定()
+    {
+        var (dial, steps, settled) = Make();
+        dial.Hold(true, Ms(0));
+        var t = Feed(dial, 0, 0.9, 0.9);
+        dial.Tick(Ms(t + 60000));
+        Assert.Equal(0, settled());
+        // 停了一分钟还能接着往回调。
+        t = Feed(dial, t + 60000, -0.9);
+        Assert.Equal([1, 2, 1], steps);
+        // 手抖滑出去一下马上回来，不算。
+        dial.Hold(false, Ms(t + 5000));
+        dial.Tick(Ms(t + 5200));
+        dial.Hold(true, Ms(t + 5200));
+        dial.Tick(Ms(t + 9000));
+        Assert.Equal(0, settled());
+        dial.Hold(false, Ms(t + 10000));
+        dial.Tick(Ms(t + 10300));
+        Assert.Equal((1, 1), (settled(), dial.Index));
+    }
+
+    [Fact] public void 没调过就移出去什么都不发生()
+    {
+        var (dial, _, settled) = Make();
+        dial.Hold(true, Ms(0));
+        dial.Hold(false, Ms(100));
+        dial.Tick(Ms(9000));
+        Assert.Equal(0, settled());
+    }
+
     [Fact] public void 点哪格当场定()
     {
         var (dial, steps, settled) = Make();
