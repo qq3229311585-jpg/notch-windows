@@ -1,4 +1,4 @@
-// 用真的窗口代码把「说话 → 转圈 → 出卡片」录成一张张图。用法：dotnet run --project Shots -- 输出文件夹 录音.wav
+// 用真的窗口代码把「说话 → 转圈 → 出卡片」录成一张张图。用法：dotnet run --project Shots -- 输出文件夹 动效
 using System.Diagnostics;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -11,21 +11,16 @@ using Notch.Platform;
 
 static class Film
 {
-    public static void Record(string folder, string wav)
+    public static void Record(string folder)
     {
-        var pcm = File.ReadAllBytes(wav)[44..];
         CheckSwipe();
         var now = DateTime.Now;
         var tomorrow = now.Date.AddDays(1);
         var parcel = new Event("a", "取快递", tomorrow.AddHours(15)) { Location = "菜鸟驿站" };
         var meeting = new Event("b", "去科技馆开会", tomorrow.AddHours(33)) { Kind = Kind.Event, Location = "科技馆" };
-        foreach (var style in Enum.GetValues<Motion>())
-        {
-            Take($"{style}-提醒", style, Pages.Saved([parcel], [], null, now, () => { }));
-            Take($"{style}-日程", style, Pages.Saved([meeting], [], "交材料要几点提醒你？", now, () => { }));
-        }
+        Take("下坠", Motion.Drop, Pages.Saved([meeting], [], "交材料要几点提醒你？", now, _ => { }));
 
-        Take("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, () => { }), new(179, 32));
+        Take("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, _ => { }), new(179, 32));
 
         // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算。
         static void CheckSwipe()
@@ -47,15 +42,14 @@ static class Film
             window.Hide();
         }
 
+        Take("Mac-两件", Motion.Dot, Pages.Saved([parcel, meeting], [], null, now, _ => { }), new(179, 32));
+
         void Take(string name, Motion style, Control result, Avalonia.Size notch = default)
         {
             var to = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
             var window = new NotchWindow(new Nowhere(notch)) { Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)) };
             window.Open(Pages.Listening(out var voice, style));
             var clock = Stopwatch.StartNew();
-            // 有录音就用真的说话声，看圆点是不是真的一大一小。
-            voice.Level = () => (int)((clock.Elapsed.TotalSeconds - 0.4) * Sound.Rate) * 2 is var at and > 0 && at + 1600 < pcm.Length && clock.Elapsed.TotalSeconds < 2.6
-                ? Sound.Level(pcm.AsSpan(at / 2 * 2, 1600)) : 0;
             var step = 0;
             for (var i = 0; clock.Elapsed.TotalSeconds < 7.4; i++)
             {

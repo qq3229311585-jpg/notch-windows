@@ -9,26 +9,6 @@ public static class Sound
     public const int Rate = 16000;
     public static TimeSpan Length(byte[] pcm) => TimeSpan.FromSeconds(pcm.Length / 2.0 / Rate);
 
-    /// 音量，0 是没声音，1 是很大声。人平常说话大约在中间。
-    public static double Level(ReadOnlySpan<byte> pcm) => Math.Clamp((Decibels(pcm) + 55) / 40, 0, 1);
-
-    /// 把音量变成 0 到 1 的起伏：跟这个人刚才最响的时候比，大嗓门小嗓门都看得出一大一小。
-    public sealed class Beat
-    {
-        private const double Range = 0.4;
-        private double peak = 0.35, shown;
-
-        public double Next(double level, double seconds)
-        {
-            // 最响记得久一点，慢慢忘。太安静就不算在说话。
-            peak = Math.Max(level, peak - (peak - 0.35) * Math.Min(1, seconds * 0.5));
-            var target = level < 0.1 ? 0 : Math.Clamp((level - peak + Range) / Range, 0, 1);
-            target *= target;
-            shown += (target - shown) * Math.Min(1, seconds * (target > shown ? 26 : 13));
-            return shown;
-        }
-    }
-
     /// 一点数据都没有，多半是没给麦克风权限。
     public static bool IsDead(byte[] pcm) => pcm.AsSpan().IndexOfAnyExcept((byte)0) < 0;
 

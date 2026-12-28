@@ -90,6 +90,13 @@ public class VoiceTests
         Assert.True(Read(("no_action", "{}")).IsEmpty);
     }
 
+    [Fact] public void 放着的改了时间就重新提醒()
+    {
+        var names = new Dictionary<string, Event> { ["e1"] = new Event("a", "取快递", Now.AddDays(-1)) { IsShelved = true } };
+        var p = Assistant.Read(Says(("update_event", """{"id":"e1","start":"2026-12-30 17:00"}""")), [], names, Now);
+        Assert.False(p.Changes[0].After!.IsShelved);
+    }
+
     [Fact] public void 说了两遍就是已经记过()
     {
         var p = Read(("update_event", """{"id":"e1","start":"2026-12-29 17:30"}"""));
@@ -152,19 +159,6 @@ public class VoiceTests
         Assert.Equal(16044, Sound.Wav(Tone(20)).Length);
     }
 
-    /// 嗓门大小不一样，圆点都要看得出一大一小；没人说话就不动。
-    [Theory]
-    [InlineData(0.9)]
-    [InlineData(0.5)]
-    public void 大声小声都看得出起伏(double loud)
-    {
-        var beat = new Sound.Beat();
-        var seen = Enumerable.Range(0, 240).Select(i => beat.Next(i / 9 % 2 == 0 ? loud : loud - 0.25, 1 / 60.0)).Skip(60).ToList();
-        Assert.True(seen.Max() > 0.8 && seen.Min() < 0.4, $"{seen.Min():0.00} 到 {seen.Max():0.00}");
-        for (var i = 0; i < 60; i++) beat.Next(0.05, 1 / 60.0);
-        Assert.True(beat.Next(0.05, 1 / 60.0) < 0.02);
-    }
-
     sealed class Stub(Func<string, (HttpStatusCode, string)> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken stop)
@@ -209,6 +203,18 @@ public class AgendaTests : IDisposable
         Assert.Equal([0], Before(E("a", at, Kind.Event)));
         Assert.Equal([0, 10], Before(E("a", at, Kind.Event) with { Location = "科技馆" }));
         Assert.Equal([0, 30], Before(E("a", at, Kind.Event) with { Location = "科技馆", RemindBefore = 30 }));
+    }
+
+    [Fact] public void 先放着的不再弹但一直在()
+    {
+        var a = With(E("取快递", Now));
+        a.Set([new("取快递", a.Find("取快递")!.Shelve(Now))]);
+        Assert.Empty(a.Reminders(Now.AddDays(1)));
+        Assert.Equal("取快递", Assert.Single(new Agenda(Path_).Open(Now.AddDays(30))).Title);
+        // 每天的事只放过这一次，明天照样来。
+        var daily = E("吃药", Now) with { Repeat = Repeat.Daily };
+        Assert.Equal(Now.AddDays(1), daily.Shelve(Now).Current(Now));
+        Assert.False(daily.Shelve(Now).IsShelved);
     }
 
     [Fact] public void 日程过了就过去提醒还在()

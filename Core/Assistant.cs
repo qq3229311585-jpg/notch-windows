@@ -144,7 +144,7 @@ public sealed class Assistant(Cloud cloud)
                         if (a["start"] is not null)
                         {
                             if (Time(a) is not { } moved) return Ask($"{old.Title}，改到几点？");
-                            next = next with { Start = moved, Approx = false, DoneUntil = null };
+                            next = next with { Start = moved, Approx = false, DoneUntil = null, IsShelved = false };
                             if (Settle(next) is not { } settled) return Ask($"{moved:HH:mm} 已经过了，改到几点？");
                             next = settled;
                         }

@@ -84,7 +84,7 @@ public sealed class NotchApp : Application
         if (Cloud.FindKey(Cloud.KeyFile) is null) OpenKeyFile();
         if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
         Dispatcher.UIThread.Post(() => window.Warm(Pages.Saved(
-            [new Event("", "取快递", DateTime.Now) { Location = "驿站" }], [], "几点？", DateTime.Now, () => { })), DispatcherPriority.Background);
+            [new Event("", "取快递", DateTime.Now) { Location = "驿站" }], [], "几点？", DateTime.Now, _ => { })), DispatcherPriority.Background);
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -121,8 +121,8 @@ public sealed class NotchApp : Application
     private void Peek()
     {
         var now = DateTime.Now;
-        var today = agenda.Open(now).Select(e => (At: e.Current(now), e.Title)).Where(e => e.At.Date <= now.Date)
-            .Select(e => (e.At.Date == now.Date ? $"{e.At:HH:mm}" : "之前的", e.Title)).ToList();
+        var today = agenda.Open(now).Select(e => (At: e.Current(now), e.Title, e.IsShelved)).Where(e => e.At.Date <= now.Date)
+            .Select(e => (e.IsShelved ? "放着" : e.At.Date == now.Date ? $"{e.At:HH:mm}" : "之前的", e.Title)).ToList();
         window.Open(Pages.Today(today, media, command => _ = player?.SendAsync(command)));
     }
 
@@ -143,12 +143,17 @@ public sealed class NotchApp : Application
         window.Open(due);
     }
 
-    /// 往上一滑：先不管它。到点的过十分钟再提醒一次，跟没人理一样；要改要删的就是不动。
+    /// 往上一滑：现在不想管。到点的不再弹，留在清单里放着；要改要删的就是不动。
     private void PutAway()
     {
         if (window.IsBusy) return;
         // 已经勾掉、推迟了，正等着自己收，那就直接收。
-        if (due is not null && leaving is null) queue.Ignore(DateTimeOffset.Now);
+        if (due is not null && leaving is null && queue.Current is { } current)
+        {
+            queue.Drop();
+            demos.RemoveAll(d => d.Id == current.Id);
+            if (agenda.Find(current.Id) is { Kind: Kind.Todo } e) Save([new(e.Id, e.Shelve(DateTime.Now))]);
+        }
         leaving?.Stop();
         leaving = null;
         due = null;
@@ -314,12 +319,23 @@ public sealed class NotchApp : Application
         void Next(string done) { if (before is null && plan.Question is null) Tell(done); else Rest(); }
         void Rest()
         {
-            if (before is not null)
-                Show(Pages.Saved(plan.Added, plan.Finished, plan.Question, now, () => { asked = null; if (Save(before) is not null) Tell("撤销了"); }),
-                    plan.Question is null ? 6 : 20);
+            if (before is not null) ShowSaved(plan.Added, plan.Finished);
             else if (plan.Question is { } question) Show(Pages.Message(question, $"按住 {desktop.TalkKey} 接着说"), 20);
             else if (plan.Known.Count > 0) Tell("已经记过了", string.Join("\n", plan.Known.Select(e => $"{e.Title}，{e.When(now)}")));
             else Tell("没听出要记什么", heard);
+        }
+
+        void ShowSaved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished)
+        {
+            var count = added.Count + finished.Count;
+            Show(Pages.Saved(added, finished, plan.Question, now, e =>
+            {
+                if (count == 1) asked = null;
+                if (Save([new(e.Id, before![e.Id])]) is null) return;
+                // 撤了一件，剩下的还留着给他看。
+                if (count == 1) Tell("撤销了");
+                else ShowSaved([.. added.Where(x => x.Id != e.Id)], [.. finished.Where(x => x.Id != e.Id)]);
+            }), plan.Question is not null ? 20 : 4 + 2 * count);
         }
     }
 

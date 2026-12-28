@@ -69,6 +69,9 @@ public sealed class ReminderQueue(Settings settings)
     /// 停够了没人理。
     public void Ignore(DateTimeOffset now) => Close(e => e.Next = now + Again);
 
+    /// 这一次不再弹了。
+    public void Drop() => Close(e => e.Shows = MaxShows);
+
     public void Complete() => Close(e => e.IsDone = true);
 
     public void Snooze(DateTimeOffset now, int minutes) => Close(e =>

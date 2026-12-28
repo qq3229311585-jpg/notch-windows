@@ -207,23 +207,20 @@ public sealed class FuseLine : Moving
 /// 说话和等结果时怎么动。
 public enum Motion
 {
-    /// 一个圆点：跟着声音变大，松手后左右晃，最后拉成一条横线，卡片从下面出来。
+    /// 一个圆点：按着的时候一大一小，松手后左右晃，最后拉成一条横线，卡片从下面出来。
     Dot,
     /// 黑块自己往下坠，像被里面那颗圆点压的；松手后来回荡，最后落下来变成卡片。
     Drop,
 }
 
-/// 说话时跟着声音动，松手后左右晃着等，有结果了回到中间，交给 Handover 收尾。
+/// 按着的时候一大一小地呼吸，像在听；松手后左右晃着等，有结果了回到中间，交给 Handover 收尾。
 public sealed class Voice : Moving
 {
     /// 回到中间要多久。
     private const double Back = 0.18;
-    private double shown, gather = -1, finish = -1, stopped;
+    private double time, gather = -1, finish = -1, stopped;
 
     public Motion Motion { get; }
-    private readonly Notch.Core.Sound.Beat beat = new();
-    /// 去哪看现在的音量，每一帧看一次。
-    public Func<double> Level { get; set; } = () => 0;
     public bool IsFinished => finish >= 0;
     /// 黑块要多大、往下坠多少、坠在哪边。只有 Drop 用。
     public event Action<double, double, double, double>? Shaped;
@@ -254,15 +251,23 @@ public sealed class Voice : Moving
         return Task.Delay(TimeSpan.FromSeconds(Back));
     }
 
-    /// 安静下来的程度：松手后声音那部分慢慢收掉。
-    private double Loud => shown * (gather < 0 ? 1 : 1 - Look.Ease(gather / 0.3));
+    /// 一秒多一个来回，每次大小略有不同，不像机器。松手后收成最小。
+    private double Breath
+    {
+        get
+        {
+            var wave = 0.5 - 0.5 * Math.Cos(time * 2 * Math.PI / 1.1);
+            var each = 0.86 + 0.14 * Math.Sin(time * 1.7);
+            return wave * each * (gather < 0 ? 1 : 1 - Look.Ease(gather / 0.3));
+        }
+    }
 
     private double Sway => gather < 0.15 ? 0
         : Math.Sin((gather - 0.15) * 5.2) * (Motion == Motion.Dot ? 46 : 42) * Math.Min(1, (gather - 0.15) / 0.3);
 
     protected override void Advance(double seconds)
     {
-        shown = beat.Next(gather < 0 ? Level() : 0, seconds);
+        time += seconds;
         if (gather >= 0) gather += seconds;
         if (finish >= 0) finish += seconds;
         Place();
@@ -271,11 +276,11 @@ public sealed class Voice : Moving
     private void Place()
     {
         var x = finish < 0 ? Sway : stopped * (1 - Look.Ease(finish / Back));
-        if (Motion == Motion.Dot) { Bead = (new Point(Width / 2 + x, 12), 5 + 8 * Loud); return; }
+        if (Motion == Motion.Dot) { Bead = (new Point(Width / 2 + x, 12), 5 + 7.5 * Breath); return; }
         var waiting = gather < 0 ? 0 : Look.Ease(gather / 0.3);
-        var bump = 7 + 17 * Loud + 4 * waiting;
-        Shaped?.Invoke(26 * Loud, 4 * Loud, bump, x);
-        Bead = (new Point(Width / 2 + x, Floor + 4 * Loud + bump - 12), 4 + 1.5 * Loud);
+        var bump = 7 + 17 * Breath + 4 * waiting;
+        Shaped?.Invoke(26 * Breath, 4 * Breath, bump, x);
+        Bead = (new Point(Width / 2 + x, Floor + 4 * Breath + bump - 12), 4 + 1.5 * Breath);
     }
 
     public override void Render(DrawingContext c)

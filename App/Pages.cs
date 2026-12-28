@@ -21,24 +21,42 @@ public static class Pages
     /// 在听、在想都只有动效，不打字，最后直接跳出卡片。
     public static Control Listening(out Voice voice, Motion motion = Motion.Dot) => voice = new Voice(motion);
 
-    /// 记好了什么，几秒内能撤销。还缺的那句问在下面。
-    public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action undo)
+    /// 记好了什么，几秒内能撤销。一次说了几件就一件一行，各撤各的。还缺的那句问在最下面。
+    public static Control Saved(IReadOnlyList<Event> added, IReadOnlyList<Event> finished, string? question, DateTime now, Action<Event> undo)
     {
-        var words = new StackPanel { Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
-        void Add(string title, string detail) => words.Children.Add(new StackPanel
+        var stack = new StackPanel { Spacing = 12 };
+        void Add(Event e, string detail, bool isDone)
         {
-            Spacing = 3, Children = { Look.Text(title, bold: true), Look.Text(detail, 12.5, color: Look.Dim) },
-        });
+            var words = new StackPanel { Spacing = 3, Children = { Look.Text(e.Title, bold: true), Look.Text(detail, 12.5, color: Look.Dim) } };
+            stack.Children.Add(Look.Row(Sign(e.Kind, isDone), words, Look.Link("撤销", () => undo(e))));
+        }
         foreach (var e in added)
         {
             var detail = $"{(e.Kind == Kind.Event ? "日程" : "提醒")} · {e.When(now)}";
             foreach (var more in new[] { e.Location, e.Note }) if (more is not null) detail += "\n" + more;
-            Add(e.Title, detail);
+            Add(e, detail, false);
         }
-        foreach (var e in finished) Add(e.Title, "做完了");
-        if (question is not null) words.Children.Add(Look.Text(question, color: Look.Tint));
-        return Look.Row(null, words, Look.Link("撤销", undo));
+        foreach (var e in finished) Add(e, "做完了", true);
+        if (question is not null)
+        {
+            var ask = Look.Text(question, color: Look.Tint);
+            ask.Margin = new Thickness(26, 0, 0, 0); // 跟上面的字对齐
+            stack.Children.Add(ask);
+        }
+        return stack;
     }
+
+    /// 跟到点弹窗一个意思：圆圈是提醒，能勾掉；竖杠是日程，到点就过去。
+    private static Control Sign(Kind kind, bool isDone) => new Panel
+    {
+        Width = 16, Height = 34, VerticalAlignment = VerticalAlignment.Top,
+        Children =
+        {
+            kind == Kind.Event && !isDone
+                ? new Border { Width = 4, Height = 30, CornerRadius = new CornerRadius(2), Background = Look.Tint }
+                : new Avalonia.Controls.Shapes.Ellipse { Width = 15, Height = 15, Stroke = Look.Tint, StrokeThickness = 2, Fill = isDone ? Look.Tint : null },
+        },
+    };
 
     /// 改和删先问一声，不点就不动。
     public static Control Confirm(IReadOnlyList<Change> changes, DateTime now, Action yes, Action no)

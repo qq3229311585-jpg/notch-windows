@@ -1,5 +1,3 @@
-using Notch.Core;
-
 namespace Notch.Platform;
 
 /// 录音。声音只放在内存里，不存成文件。
@@ -12,12 +10,10 @@ public abstract class Microphone : IDisposable
     // 开和关都要花点时间，排着队在后台做，不卡界面。
     private Task work = Task.CompletedTask;
 
-    /// 现在的音量，0 到 1。
-    public double Level { get; private set; }
 
     public Task StartAsync()
     {
-        lock (gate) { data = new(); Level = 0; }
+        lock (gate) { data = new(); }
         return work = Then(work, Open);
     }
 
@@ -25,7 +21,7 @@ public abstract class Microphone : IDisposable
     {
         await Task.Delay(Tail);
         await (work = Then(work, Shut));
-        lock (gate) { Level = 0; return data.ToArray(); }
+        lock (gate) { return data.ToArray(); }
     }
 
     private static async Task Then(Task before, Action next)
@@ -37,7 +33,7 @@ public abstract class Microphone : IDisposable
     protected void Take(ReadOnlySpan<byte> pcm)
     {
         if (pcm.IsEmpty) return;
-        lock (gate) { data.Write(pcm); Level = Sound.Level(pcm); }
+        lock (gate) { data.Write(pcm); }
     }
 
     /// 开不了就抛 IOException。

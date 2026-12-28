@@ -17,6 +17,8 @@ public sealed record Event(string Id, string Title, DateTime Start)
     /// 提前几分钟弹。
     public int RemindBefore { get; init; }
     public bool IsDone { get; init; }
+    /// 往上滑过：现在不想管，先放着。不再弹，也不会过几天就没了，等用户自己说做完或者改时间。
+    public bool IsShelved { get; init; }
     /// 重复的事，做完到哪一次了。
     public DateTime? DoneUntil { get; init; }
 
@@ -40,7 +42,12 @@ public sealed record Event(string Id, string Title, DateTime Start)
         }
     }
 
-    public Event Finish(DateTime now) => Repeat == Repeat.None ? this with { IsDone = true } : this with { DoneUntil = Current(now) };
+    public Event Finish(DateTime now) => 
+        Repeat == Repeat.None ? this with { IsDone = true } : this with { DoneUntil = Current(now), IsShelved = false };
+
+    /// 先放着。日程过了就过去了，重复的事明天还会再来，这两种没什么好放的，只是这一次不再弹。
+    public Event Shelve(DateTime now) =>
+        Kind == Kind.Event ? this : Repeat == Repeat.None ? this with { IsShelved = true } : this with { DoneUntil = Current(now) };
 
     /// 写给人看的时间，能一眼看出记得对不对。
     public string When(DateTime now)
@@ -109,12 +116,12 @@ public sealed class Agenda
 
     /// 还没做、还没过去的，按时间排。
     public IReadOnlyList<Event> Open(DateTime now) => [.. events.Values
-        .Where(e => !e.IsDone && now - e.Current(now) < (e.Kind == Kind.Event ? Over : Late))
+        .Where(e => !e.IsDone && (e.IsShelved || now - e.Current(now) < (e.Kind == Kind.Event ? Over : Late)))
         .OrderBy(e => e.Current(now)).ThenBy(e => e.Id)];
 
     public IEnumerable<Reminder> Reminders(DateTime now)
     {
-        foreach (var e in Open(now))
+        foreach (var e in Open(now).Where(e => !e.IsShelved))
         {
             var start = e.Current(now);
             var note = string.Join("\n", new[] { e.Location, e.Note }.Where(s => !string.IsNullOrWhiteSpace(s)));
