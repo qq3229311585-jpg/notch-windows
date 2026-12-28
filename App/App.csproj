@@ -11,8 +11,13 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <ProjectReference Include="../Core/Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Sounds/*.wav" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
   <ItemGroup Condition="!$(TargetFramework.Contains('windows'))">
     <Compile Remove="Platform/Windows*.cs" />
+    <!-- 水滴是给 Windows 合成的，Mac 用系统的原声。 -->
+    <EmbeddedResource Remove="Sounds/Drop.wav" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.Contains('windows'))">
     <Compile Remove="Platform/Mac*.cs" />

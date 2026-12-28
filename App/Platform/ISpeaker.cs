@@ -12,3 +12,16 @@ public sealed class Mute : ISpeaker
 {
     public void Play(Chime chime, int step = 0) { }
 }
+
+/// 带在软件里的那几个声音。
+public static class Sounds
+{
+    public static byte[]? Embedded(string name)
+    {
+        using var stream = typeof(Sounds).Assembly.GetManifestResourceStream(name);
+        if (stream is null) return null;
+        var data = new byte[stream.Length];
+        stream.ReadExactly(data);
+        return data;
+    }
+}

@@ -15,25 +15,36 @@ public sealed record MediaSession(
     /// 软件自己说了就信它；没说再看是什么软件。
     public MediaKind Kind => MediaApps.KindOf(App) ?? Hint ?? MediaKind.Video;
     public string AppName => MediaApps.NameOf(App);
+
+    /// 现在放到哪了。停着就是量到的那个位置。
+    public TimeSpan Now(DateTimeOffset now)
+    {
+        var position = IsPlaying ? Position + (now - At) : Position;
+        if (position < TimeSpan.Zero) return TimeSpan.Zero;
+        return Duration > TimeSpan.Zero && position > Duration ? Duration : position;
+    }
 }
 
-/// Windows 给的软件编号长短不一（Spotify.exe、SpotifyAB.SpotifyMusic_zpdn…!Spotify），所以只看里面有没有这个词。
+/// Windows 和 Mac 给的软件编号长短不一（Spotify.exe、SpotifyAB.SpotifyMusic_zpdn…!Spotify），所以只看里面有没有这个词。
 public static class MediaApps
 {
     private static readonly (string Key, string Name, MediaKind? Kind)[] Known =
     [
         ("cloudmusic", "网易云音乐", MediaKind.Music),
+        ("163music", "网易云音乐", MediaKind.Music),
         ("qqmusic", "QQ 音乐", MediaKind.Music),
         ("kugou", "酷狗音乐", MediaKind.Music),
         ("kuwo", "酷我音乐", MediaKind.Music),
         ("kwmusic", "酷我音乐", MediaKind.Music),
         ("spotify", "Spotify", MediaKind.Music),
         ("applemusic", "Apple Music", MediaKind.Music),
+        ("com.apple.music", "Apple Music", MediaKind.Music),
         ("applecomputer.itunes", "iTunes", MediaKind.Music),
         ("itunes", "iTunes", MediaKind.Music),
         ("foobar2000", "foobar2000", MediaKind.Music),
         ("bilibili", "哔哩哔哩", MediaKind.Video),
         ("哔哩哔哩", "哔哩哔哩", MediaKind.Video),
+        ("danmaku.bili", "哔哩哔哩", MediaKind.Video),
         ("potplayer", "PotPlayer", MediaKind.Video),
         ("vlc", "VLC", MediaKind.Video),
         ("douyin", "抖音", MediaKind.Video),
@@ -43,8 +54,10 @@ public static class MediaApps
         // 浏览器里什么都可能有，听歌还是看视频要看它自己怎么说。
         ("msedge", "Edge", null),
         ("microsoftedge", "Edge", null),
+        ("edgemac", "Edge", null),
         ("chrome", "Chrome", null),
         ("firefox", "Firefox", null),
+        ("safari", "Safari", null),
         ("360se", "360 浏览器", null),
         ("360chrome", "360 极速浏览器", null),
         ("qqbrowser", "QQ 浏览器", null),

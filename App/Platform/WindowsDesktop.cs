@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Microsoft.Win32;
 
 namespace Notch.Platform;
 
@@ -33,8 +34,27 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     public string TalkKey => "Ctrl + L";
     public Avalonia.Size Notch => default;
     public Microphone Microphone() => new WindowsMicrophone();
-    public ISpeaker Speaker { get; } = new Mute();
-    public bool? StartsWithSystem { get => null; set { } }
+    public ISpeaker Speaker { get; } = new WindowsSpeaker();
+
+    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private static string Command => $"\"{Environment.ProcessPath}\"";
+
+    /// 记的是别处的那一份（挪过位置了）也算没开。
+    public bool? StartsWithSystem
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Run);
+            return string.Equals(key?.GetValue("Notch") as string, Command, StringComparison.OrdinalIgnoreCase);
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Run);
+            if (value == true) key.SetValue("Notch", Command);
+            else key.DeleteValue("Notch", false);
+        }
+    }
+
     public double Top => 0;
     public bool WaitsForAnswer { private get; set; }
     public event Action<bool>? Answered;
