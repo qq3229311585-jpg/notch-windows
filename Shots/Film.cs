@@ -14,6 +14,7 @@ static class Film
     public static void Record(string folder, string wav)
     {
         var pcm = File.ReadAllBytes(wav)[44..];
+        CheckSwipe();
         var now = DateTime.Now;
         var tomorrow = now.Date.AddDays(1);
         var parcel = new Event("a", "取快递", tomorrow.AddHours(15)) { Location = "菜鸟驿站" };
@@ -25,8 +26,6 @@ static class Film
         }
 
         Take("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, () => { }), new(179, 32));
-
-        CheckSwipe();
 
         // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算。
         static void CheckSwipe()
