@@ -1,0 +1,85 @@
+namespace Notch.Core;
+
+public sealed record Reminder(string Id, string Title, DateTimeOffset Due, string? Note = null);
+
+/// 弹出来那一刻，外面是什么情况。
+public readonly record struct Surroundings(bool IsFullscreen, bool IsAway);
+
+/// 决定什么时候弹哪一条。只管规矩，不碰界面，也不自己看表，所以好测。
+public sealed class ReminderQueue(Settings settings)
+{
+    /// 弹出后停多久。
+    public static readonly TimeSpan Stay = TimeSpan.FromSeconds(20);
+    /// 没人理，过多久再弹一次。
+    public static readonly TimeSpan Again = TimeSpan.FromMinutes(10);
+    /// 一条最多自己弹几次。推迟是用户要的，不算在里面。
+    public const int MaxShows = 2;
+    /// 能推迟几分钟。
+    public static readonly int[] SnoozeMinutes = [5, 10, 20];
+
+    private sealed class Entry(Reminder reminder)
+    {
+        public Reminder Reminder = reminder;
+        public DateTimeOffset Next = reminder.Due;
+        public int Shows;
+        public bool IsDone;
+    }
+
+    private readonly Dictionary<string, Entry> entries = [];
+
+    public Settings Settings { get; set; } = settings;
+    public Reminder? Current { get; private set; }
+
+    /// 日历重新读了一遍。勾掉、推迟过的都记着；改了时间的当成新的。
+    public void Update(IEnumerable<Reminder> reminders)
+    {
+        var fresh = reminders.ToDictionary(r => r.Id);
+        foreach (var gone in entries.Keys.Except(fresh.Keys).ToList()) entries.Remove(gone);
+        foreach (var r in fresh.Values)
+        {
+            if (entries.TryGetValue(r.Id, out var entry) && entry.Reminder.Due == r.Due) entry.Reminder = r;
+            else entries[r.Id] = new Entry(r);
+        }
+        if (Current is null) return;
+        // 正弹着的那条在别处删了或改了时间，就收走。
+        Current = entries.TryGetValue(Current.Id, out var now) && now.Reminder.Due == Current.Due ? now.Reminder : null;
+    }
+
+    public void Add(Reminder reminder) => entries[reminder.Id] = new Entry(reminder);
+
+    /// 该弹的那条，没有就是 null。一次只弹一条，先到点的先弹。
+    public Reminder? Tick(DateTimeOffset now, Surroundings around)
+    {
+        if (Current is not null) return null;
+        // 人不在就等回来；全屏听设置的。都只是晚点弹，不会漏掉。
+        if (around.IsAway || (around.IsFullscreen && Settings.Fullscreen == FullscreenMode.Wait)) return null;
+        var entry = entries.Values
+            .Where(e => !e.IsDone && e.Shows < MaxShows && e.Next <= now)
+            .MinBy(e => (e.Next, e.Reminder.Id));
+        if (entry is null) return null;
+        entry.Shows++;
+        return Current = entry.Reminder;
+    }
+
+    /// 停够了没人理。
+    public void Ignore(DateTimeOffset now) => Close(e => e.Next = now + Again);
+
+    public void Complete() => Close(e => e.IsDone = true);
+
+    public void Snooze(DateTimeOffset now, int minutes) => Close(e =>
+    {
+        e.Next = now.AddMinutes(minutes);
+        e.Shows = 0;
+    });
+
+    /// 还没勾掉的，给「今天的安排」用。
+    public IReadOnlyList<Reminder> Pending =>
+        [.. entries.Values.Where(e => !e.IsDone).Select(e => e.Reminder).OrderBy(r => r.Due)];
+
+    private void Close(Action<Entry> change)
+    {
+        if (Current is null) return;
+        if (entries.TryGetValue(Current.Id, out var entry)) change(entry);
+        Current = null;
+    }
+}

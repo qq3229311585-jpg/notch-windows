@@ -1,0 +1,101 @@
+namespace Notch.Core;
+
+public enum MediaKind { Music, Video }
+
+/// 系统报上来的一个播放：哪个软件、放的什么、放到哪儿。
+public sealed record MediaSession(
+    string App, string Title, string Artist, bool IsPlaying,
+    TimeSpan Position = default, TimeSpan Duration = default, MediaKind? Hint = null)
+{
+    /// 软件自己说了就信它；没说再看是什么软件。
+    public MediaKind Kind => MediaApps.KindOf(App) ?? Hint ?? MediaKind.Video;
+    public string AppName => MediaApps.NameOf(App);
+}
+
+/// Windows 给的软件编号长短不一（Spotify.exe、SpotifyAB.SpotifyMusic_zpdn…!Spotify），所以只看里面有没有这个词。
+public static class MediaApps
+{
+    private static readonly (string Key, string Name, MediaKind? Kind)[] Known =
+    [
+        ("cloudmusic", "网易云音乐", MediaKind.Music),
+        ("qqmusic", "QQ 音乐", MediaKind.Music),
+        ("kugou", "酷狗音乐", MediaKind.Music),
+        ("kuwo", "酷我音乐", MediaKind.Music),
+        ("kwmusic", "酷我音乐", MediaKind.Music),
+        ("spotify", "Spotify", MediaKind.Music),
+        ("applemusic", "Apple Music", MediaKind.Music),
+        ("applecomputer.itunes", "iTunes", MediaKind.Music),
+        ("itunes", "iTunes", MediaKind.Music),
+        ("foobar2000", "foobar2000", MediaKind.Music),
+        ("bilibili", "哔哩哔哩", MediaKind.Video),
+        ("哔哩哔哩", "哔哩哔哩", MediaKind.Video),
+        ("potplayer", "PotPlayer", MediaKind.Video),
+        ("vlc", "VLC", MediaKind.Video),
+        ("douyin", "抖音", MediaKind.Video),
+        ("iqiyi", "爱奇艺", MediaKind.Video),
+        ("qqlive", "腾讯视频", MediaKind.Video),
+        ("youku", "优酷", MediaKind.Video),
+        // 浏览器里什么都可能有，听歌还是看视频要看它自己怎么说。
+        ("msedge", "Edge", null),
+        ("microsoftedge", "Edge", null),
+        ("chrome", "Chrome", null),
+        ("firefox", "Firefox", null),
+        ("360se", "360 浏览器", null),
+        ("360chrome", "360 极速浏览器", null),
+        ("qqbrowser", "QQ 浏览器", null),
+        // 系统自带的播放器，歌和视频都放。
+        ("zunemusic", "媒体播放器", null),
+        ("zunevideo", "电影和电视", MediaKind.Video),
+    ];
+
+    private static (string Key, string Name, MediaKind? Kind)? Find(string app)
+    {
+        foreach (var known in Known)
+            if (app.Contains(known.Key, StringComparison.OrdinalIgnoreCase)) return known;
+        return null;
+    }
+
+    public static MediaKind? KindOf(string app) => Find(app)?.Kind;
+
+    public static string NameOf(string app)
+    {
+        if (Find(app) is { } known) return known.Name;
+        var name = app.Split('!')[^1].Split('\\', '/')[^1];
+        return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+    }
+}
+
+/// 几个软件都有东西时，挑一个来显示。
+public sealed class MediaPicker
+{
+    private readonly Dictionary<string, (bool WasPlaying, long Touched)> seen = [];
+    private long counter;
+
+    public MediaSession? Current { get; private set; }
+
+    /// 正在放的优先。都停着，就留最后动过的那个：刚暂停谁就还显示谁，不会跳去早就停了的。
+    public MediaSession? Update(IReadOnlyList<MediaSession> sessions)
+    {
+        foreach (var gone in seen.Keys.Except(sessions.Select(s => s.App)).ToList()) seen.Remove(gone);
+        foreach (var s in sessions)
+        {
+            var known = seen.TryGetValue(s.App, out var was);
+            if (!known) seen[s.App] = (s.IsPlaying, s.IsPlaying ? ++counter : 0);
+            else if (was.WasPlaying != s.IsPlaying) seen[s.App] = (s.IsPlaying, ++counter);
+        }
+        return Current = sessions
+            .Where(s => s.Title.Length > 0)
+            .OrderByDescending(s => s.IsPlaying)
+            .ThenByDescending(s => seen[s.App].Touched)
+            .FirstOrDefault();
+    }
+}
+
+public enum MediaCommand { PlayPause, Next, Previous }
+
+public interface IMediaWatcher : IDisposable
+{
+    event Action<MediaSession?>? Changed;
+    Task StartAsync();
+    Task SendAsync(MediaCommand command);
+}
