@@ -154,7 +154,7 @@ public sealed class NotchWindow : Window
         }
     }
 
-    /// 窗口只跟黑块一样大，不能有看不见的地方挡住别的软件。
+    /// 固定大小的窗口靠鼠标穿过去；别的只跟黑块一样大，不能有看不见的地方挡住别的软件。
     private void Fit()
     {
         if (isFixed) { Trim(); return; }

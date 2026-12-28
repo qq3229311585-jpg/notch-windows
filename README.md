@@ -27,3 +27,5 @@
 说话是按住 Ctrl+L，两个系统一样；开着时别的软件收不到 Ctrl+L。
 
 到 Windows 上要看：Ctrl+L 拦得住、松得开；麦克风、提示音、正在播放、存密码、开机自启都没在 Windows 上跑过。
+
+测试版：`zsh 打Windows包.sh --测试`，日志记得细，菜单多「刚才不对劲」「打开日志」。取日志：`Notch.exe --log --last 5`（还有 `--from`、`--to`、`--find`、`--marks`），写到 `%AppData%\Notch\log-out.txt`，用法在 `Core/LogQuery.cs`。

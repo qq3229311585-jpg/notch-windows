@@ -174,7 +174,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     private const int Style = -16, ExStyle = -20;
     private const nint Caption = 0xC00000, NoActivate = 0x08000000, ToolWindow = 0x80, Layered = 0x80000, Transparent = 0x20, NoBitmap = 0x200000;
 
-    private long askedAt = long.MinValue;
+    private long? askedAt;
     private bool isFullscreen;
     private string blocker = "";
 
@@ -184,7 +184,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
         get
         {
             // 要把开着的窗口都看一遍，不用每次都看。
-            if (Environment.TickCount64 - askedAt < 400) return isFullscreen;
+            if (askedAt is { } last && Environment.TickCount64 - last < 400) return isFullscreen;
             askedAt = Environment.TickCount64;
             var info = new MONITORINFO { Size = sizeof(MONITORINFO) };
             if (!GetMonitorInfo(MonitorFromPoint(default, 1), ref info)) return isFullscreen = false;
