@@ -45,7 +45,7 @@ public sealed class NotchApp : Application
     // 每次说话都重新读，填好密钥不用重开。
     private Cloud? cloud;
     private Microphone microphone = null!;
-    private Wave? wave;
+    private Voice? voice;
     /// 刚反问过，下一句就是回答。
     private Plan? asked;
     private DateTime lastSync, talkedAt;
@@ -82,6 +82,8 @@ public sealed class NotchApp : Application
         if (life.Args?.Contains("--demo") == true) Demo();
         if (Cloud.FindKey(Cloud.KeyFile) is null) OpenKeyFile();
         if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
+        Dispatcher.UIThread.Post(() => window.Warm(Pages.Saved(
+            [new Event("", "取快递", DateTime.Now) { Location = "驿站" }], [], "几点？", DateTime.Now, () => { })), DispatcherPriority.Background);
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -93,7 +95,7 @@ public sealed class NotchApp : Application
         if (isListening)
         {
             // 平的是还没开始录，麦克风真的开了才动起来。
-            if (wave is not null) wave.Level = microphone.IsLive ? Math.Max(microphone.Level, 0.12) : 0;
+            if (voice is not null) voice.Level = microphone.IsLive ? Math.Max(microphone.Level, 0.12) : 0;
             if (DateTime.Now - talkedAt > Longest) _ = HeardAsync();
         }
         if (due is not null && due.Fuse.IsHeld != isPointed && leaving is null) due.Fuse.IsHeld = isPointed;
@@ -165,6 +167,9 @@ public sealed class NotchApp : Application
     /// 一句话最长说这么久，忘了松手也不会一直录。
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(60);
 
+    /// 松手到出卡片，连同收尾一共两秒多。平时查一遍也差不多要这么久，不会白等。
+    private static readonly TimeSpan AtLeast = TimeSpan.FromSeconds(1.7);
+
     private void Listen()
     {
         // 正弹着提醒时先不打断它。
@@ -176,8 +181,7 @@ public sealed class NotchApp : Application
         isPeeking = false;
         isListening = true;
         talkedAt = DateTime.Now;
-        window.Open(Pages.Listening(out wave));
-        wave.Level = 0;
+        window.Open(Pages.Listening(out voice));
         if (Cloud.FindKey(Cloud.KeyFile) is not { } key)
         {
             isListening = false;
@@ -215,7 +219,7 @@ public sealed class NotchApp : Application
         isListening = false;
         var now = DateTime.Now;
         var stop = thinking.Token;
-        if (wave is not null) wave.Level = 0.12;
+        voice?.Gather();
         byte[] pcm;
         try { pcm = await microphone.StopAsync(); }
         catch (IOException) { return; } // 没打开的事上面已经说过了
@@ -230,6 +234,7 @@ public sealed class NotchApp : Application
     private async Task UnderstandAsync(byte[] pcm, string? heard, DateTime now, CancellationToken stop)
     {
         if (cloud is null) return;
+        var turning = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             if (heard is null)
@@ -239,6 +244,10 @@ public sealed class NotchApp : Application
                 if (heard.Length == 0) { Tell("没听清", "再说一次"); return; }
             }
             var plan = await new Assistant(cloud).HearAsync(heard, now, agenda.Open(now), asked, stop);
+            // 快的时候也让它转完，不然一闪就过去了。
+            if (AtLeast - turning.Elapsed is { Ticks: > 0 } rest) await Task.Delay(rest, stop);
+            stop.ThrowIfCancellationRequested();
+            if (voice is not null) await voice.FinishAsync();
             // 等的时候又按了一次，这句就不算了。
             stop.ThrowIfCancellationRequested();
             Act(plan, heard);
@@ -261,8 +270,8 @@ public sealed class NotchApp : Application
             {
                 leaving?.Stop();
                 leaving = null;
-                window.Open(Pages.Listening(out var calm));
-                calm.Level = 0.12;
+                window.Open(Pages.Listening(out voice));
+                voice.Gather();
                 _ = UnderstandAsync(pcm, again, now, stop);
             })));
             LeaveAfter(12, waits: true);

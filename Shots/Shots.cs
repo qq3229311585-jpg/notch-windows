@@ -11,6 +11,7 @@ var folder = args[0];
 Directory.CreateDirectory(folder);
 AppBuilder.Configure<Application>().UseSkia()
     .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+if (args.Length > 1) { Film.Record(folder); return; }
 var now = DateTimeOffset.Now;
 var package = new Reminder("a", "取快递", now, "菜鸟驿站");
 var song = new MediaSession("cloudmusic.exe", "晴天", "周杰伦", true);

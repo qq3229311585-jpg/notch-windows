@@ -204,28 +204,162 @@ public sealed class FuseLine : Moving
     }
 }
 
-/// 说话时的声波。Level 是现在的音量，0 到 1。
-public sealed class Wave : Moving
+/// 松手以后等结果时怎么动。
+public enum Waiting
+{
+    /// 收成一个点，转成一圈。
+    Ring,
+    /// 声波落成一排小点，一颗珠子在上面来回滚。
+    Bead,
+}
+
+/// 说话时是声波，松手后动着等，有结果了变成一个圆圈，再滑去卡片左边。
+public sealed class Voice : Moving
 {
     private const int Count = 9;
-    private double time, shown;
-    public double Level { get; set; } = 0.6;
+    private const double Gathering = 0.35;
+    /// 最后变成圆圈要多久。
+    private const double Shut = 0.28;
+    private readonly Waiting style;
+    private double time, shown, gather = -1, finish = -1, angle, sweep = 360, stopped;
+    /// 现在的音量，0 到 1。
+    public double Level { get; set; }
 
-    public Wave() { Width = Count * 6 - 3; Height = 24; }
+    public Voice(Waiting style)
+    {
+        this.style = style;
+        Width = Count * 6 - 3;
+        Height = 24;
+        HorizontalAlignment = HorizontalAlignment.Center;
+    }
+
     protected override bool IsMoving => true;
+
+    /// 松手了，开始等。
+    public void Gather() { if (gather < 0) gather = 0; }
+
+    /// 有结果了。等变成圆圈才返回。
+    public Task FinishAsync()
+    {
+        stopped = Rolling;
+        finish = 0;
+        return Task.Delay(TimeSpan.FromSeconds(Shut));
+    }
+
     protected override void Advance(double seconds)
     {
         time += seconds;
         shown += (Level - shown) * Math.Min(1, seconds * 14);
+        if (gather >= 0) gather += seconds;
+        if (finish >= 0) finish += seconds;
+        if (gather < Gathering) return;
+        angle += seconds * 400;
+        // 一圈里忽长忽短，看得出在忙；合上时不管多长都补满。
+        var busy = 170 + 110 * Math.Sin((gather - Gathering) * 5 + 1.6);
+        sweep = finish < 0 ? 360 + (busy - 360) * Look.Ease((gather - Gathering) / 0.35) : sweep + (360 - sweep) * Math.Min(1, seconds * 16);
     }
 
     public override void Render(DrawingContext c)
     {
+        if (style == Waiting.Bead) { RenderBead(c); return; }
+        var center = new Point(Width / 2, 12);
+        if (gather < Gathering) { RenderBars(c, center, together: Look.Ease(gather / Gathering)); return; }
+        // 点其实是一个很小很粗的圈，慢慢撑开。
+        var grown = Look.Ease((gather - Gathering) / 0.35);
+        var radius = 1.5 + 6.5 * grown;
+        var pen = new Pen(Look.Tint, 3 - grown, lineCap: PenLineCap.Round);
+        if (sweep > 355) { c.DrawEllipse(null, pen, center, radius, radius); return; }
+        Point At(double degrees) => center + new Point(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180)) * radius;
+        var arc = new StreamGeometry();
+        using (var g = arc.Open())
+        {
+            g.BeginFigure(At(angle), false);
+            g.ArcTo(At(angle + sweep), new Size(radius, radius), 0, sweep > 180, SweepDirection.Clockwise);
+            g.EndFigure(false);
+        }
+        c.DrawGeometry(null, pen, arc);
+    }
+
+    /// 声波。together 从 0 到 1，九根往中间收成一个点。
+    private void RenderBars(DrawingContext c, Point center, double together)
+    {
         for (var i = 0; i < Count; i++)
         {
-            var sway = 0.5 + 0.5 * Math.Sin(time * (7 + i % 3 * 2.3) + i * 1.9);
-            var height = 3 + 20 * shown * (0.25 + 0.75 * sway);
-            c.DrawRectangle(Look.Tint, null, new Rect(i * 6, 12 - height / 2, 3, height), 1.5, 1.5);
+            var height = Bar(i);
+            height += (6 - height) * together;
+            var width = 3 + 3 * together;
+            var x = center.X + (i - 4) * 6 * (1 - together);
+            c.DrawRectangle(Look.Tint, null, new Rect(x - width / 2, 12 - height / 2, width, height), width / 2, width / 2);
         }
+    }
+
+    private double Bar(int i) => 3 + 20 * shown * (0.25 + 0.75 * (0.5 + 0.5 * Math.Sin(time * (7 + i % 3 * 2.3) + i * 1.9)));
+
+    /// 珠子离中间多远。从中间出发，两头慢、中间快。
+    private double Rolling => gather < Gathering ? 0 : 34 * Math.Sin((gather - Gathering) * 4.6);
+
+    private void RenderBead(DrawingContext c)
+    {
+        var middle = Width / 2;
+        var fallen = gather < 0 ? 0 : Look.Ease(gather / Gathering);
+        var done = finish < 0 ? 0 : Look.Ease(finish / Shut);
+        var bead = finish < 0 ? Rolling : stopped * (1 - done);
+        for (var i = 0; i < Count; i++)
+        {
+            // 声波落成小点，往两边散开一些；收尾时全被珠子吸进去。
+            var x = (i - 4) * (6 + 2.5 * fallen) * (1 - done);
+            var height = Bar(i);
+            height += (3 - height) * fallen;
+            var near = Math.Clamp(1 - Math.Abs(x - bead) / 11, 0, 1) * fallen;
+            // 珠子滚到跟前，小点往下让一让。
+            var y = 12 + 5 * near * near;
+            using (c.PushOpacity((1 - 0.55 * fallen) * (1 - done)))
+                c.DrawRectangle(Look.Tint, null, new Rect(middle + x - 1.5, y - height / 2, 3, height), 1.5, 1.5);
+        }
+        if (fallen <= 0) return;
+        // 实心的珠子变成空心的圆圈。
+        var radius = 5 * fallen + 3 * done;
+        var center = new Point(middle + bead, 12 - 3 * fallen * (1 - done));
+        using (c.PushOpacity(1 - done)) c.DrawEllipse(Look.Tint, null, center, radius, radius);
+        if (done > 0) c.DrawEllipse(null, new Pen(Look.Tint, 2), center, radius, radius);
+    }
+}
+
+/// 记好的那一条左边的记号：提醒是圆圈，日程是竖杠，做完了是实心圆。
+/// 第一条的从刚才转圈的地方滑过来。
+public sealed class Mark : Moving
+{
+    private const double Length = 0.42;
+    private readonly bool isBar, isFull, slides;
+    private double time;
+    private Point from;
+
+    public Mark(bool isBar, bool isFull, bool slides)
+    {
+        (this.isBar, this.isFull, this.slides) = (isBar, isFull, slides);
+        Width = 18;
+        Height = 34;
+        VerticalAlignment = VerticalAlignment.Top;
+        LayoutUpdated += (_, _) =>
+        {
+            // 转圈在弹窗正中间、最上面那一行。
+            if (slides && TopLevel.GetTopLevel(this) is { } top && this.TranslatePoint(new Point(9, 17), top) is { } here)
+                from = new Point(top.Bounds.Width / 2 - here.X, 12 - 17);
+        };
+    }
+
+    protected override bool IsMoving => time < Length;
+    protected override void Advance(double seconds) => time += seconds;
+
+    public override void Render(DrawingContext c)
+    {
+        var t = Look.Ease(time / Length);
+        var center = new Point(9, 17) + (slides ? from * (1 - t) : default);
+        // 圆圈和竖杠是同一个圆角方块，只是胖瘦不同。
+        var (width, height) = isBar ? (16 - 12 * t, 16 + 14 * t) : (16, 16);
+        using var _ = c.PushOpacity(slides ? 1 : t);
+        var box = new Rect(center.X - width / 2, center.Y - height / 2, width, height);
+        if (isBar || isFull) using (c.PushOpacity(t)) c.DrawRectangle(Look.Tint, null, box, width / 2, width / 2);
+        c.DrawRectangle(null, new Pen(Look.Tint, 2), box, width / 2, width / 2);
     }
 }
