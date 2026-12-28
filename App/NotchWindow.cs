@@ -75,12 +75,13 @@ public sealed class NotchWindow : Window
         PointerWheelChanged += (_, e) =>
         {
             e.Handled = true;
-            Wheel(e.Delta);
+            // 用系统记的时间：软件卡一下时几下会一起到，照收到的时间算会认错。
+            Wheel(e.Delta, TimeSpan.FromMilliseconds(e.Timestamp));
         };
         SizeChanged += (_, _) => Place();
     }
 
-    private void Wheel(Vector delta)
+    private void Wheel(Vector delta, TimeSpan at)
     {
         var now = DateTime.UtcNow;
         // 停过一下就是新的一次。滑过头带出来的惯性不会又算一次，因为那时已经收起来了。
@@ -93,7 +94,7 @@ public sealed class NotchWindow : Window
         lastSwipe = now;
         var page = host.Child as ITurnable;
         // 滚轮往下是往后。
-        if (isWheel && page?.Turn(-delta.Y) == true) return;
+        if (isWheel && page?.Turn(-delta.Y, at) == true) return;
         if (isSideways is null)
         {
             moved += delta;
@@ -101,7 +102,7 @@ public sealed class NotchWindow : Window
             isSideways = Math.Abs(moved.X) > Math.Abs(moved.Y);
             delta = moved;
         }
-        if (isSideways == true) { page?.Turn(delta.X * page.Rightward); return; }
+        if (isSideways == true) { page?.Turn(delta.X * page.Rightward, at); return; }
         // 手指往上，内容跟着往上，这个数是负的。
         swiped = Math.Min(0, swiped + delta.Y);
         if (swiped > -SwipeLength || !IsOpen) return;

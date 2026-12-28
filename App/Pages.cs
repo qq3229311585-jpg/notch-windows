@@ -210,7 +210,7 @@ public sealed class DuePage : StackPanel, ITurnable
 
     public int Rightward => 1;
 
-    public bool Turn(double delta)
+    public bool Turn(double delta, TimeSpan at)
     {
         if (ruler is null) return false;
         if (isOver) return true;

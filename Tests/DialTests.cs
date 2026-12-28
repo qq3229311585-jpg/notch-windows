@@ -130,24 +130,4 @@ public class DialTests
         Assert.Equal(1, settled());
         Assert.False(dial.IsPending);
     }
-
-    [Theory, InlineData(0.5), InlineData(2), InlineData(6)] public void 只翻一页时用多大力都只翻一页(double force)
-    {
-        var dial = new Dial(7, isSingle: true);
-        // 手指越滑越快，抬起以后一长串惯性。
-        double[] hand = [0.2, 0.5, 0.9, 1, 1], tail = [.. Enumerable.Range(0, 60).Select(i => Math.Pow(0.93, i))];
-        var t = Feed(dial, 0, [.. hand.Concat(tail).Select(d => d * force)]);
-        Assert.Equal(1, dial.Index);
-        Feed(dial, t + 200, [.. hand.Select(d => d * force)]);
-        Assert.Equal(2, dial.Index);
-        Feed(dial, t + 600, [.. hand.Select(d => -d * force)]);
-        Assert.Equal(1, dial.Index);
-    }
-
-    [Fact] public void 惯性没停又滑一次也算()
-    {
-        var dial = new Dial(7, isSingle: true);
-        Feed(dial, 0, 0.5, 1, 1, 0.8, 0.6, 0.5, 0.4, 0.3, 0.2, 0.5, 0.9);
-        Assert.Equal(2, dial.Index);
-    }
 }

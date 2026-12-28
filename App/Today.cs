@@ -27,7 +27,7 @@ public sealed class TodayPage : StackPanel, ITurnable
     private readonly string talkKey;
     private readonly Func<Event, DateTime, Action?> finish;
     private readonly Action<MediaCommand> send;
-    private readonly Dial dial = new(Days, isSingle: true);
+    private readonly Flip flip = new(Days);
     /// body 自己在管高度的动画，左右偏放在它外面。
     private readonly Panel mover = new();
     /// 手停了以后，把拉偏的一点弹回去。
@@ -72,7 +72,7 @@ public sealed class TodayPage : StackPanel, ITurnable
                 Transitions = [Look.Glide(Layoutable.WidthProperty, 220)],
             };
             var target = new Border { Width = 18, Height = 28, Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = dots[i] };
-            target.PointerReleased += (_, e) => { e.Handled = true; dial.Jump(day); };
+            target.PointerReleased += (_, e) => { e.Handled = true; flip.Jump(day); };
             week.Children.Add(target);
         }
         Children.Add(new Panel { Height = 28, Children = { title, week } });
@@ -84,7 +84,7 @@ public sealed class TodayPage : StackPanel, ITurnable
         Children.Add(mover);
         Children.Add(music);
         var viewed = 0;
-        dial.Stepped += day =>
+        flip.Stepped += day =>
         {
             var direction = Math.Sign(day - viewed);
             viewed = day;
@@ -96,17 +96,18 @@ public sealed class TodayPage : StackPanel, ITurnable
 
     public int Rightward => -1;
 
-    public bool Turn(double delta)
+    public bool Turn(double delta, TimeSpan at)
     {
-        var now = Look.Clock;
-        dial.Tick(now);
-        dial.Feed(delta, now);
+        flip.Feed(delta, at);
         // 跟着手指偏一点，没滑够就弹回来，翻过去了也归位。
-        mover.RenderTransform = Shift(-Pulled * dial.Pull);
+        mover.RenderTransform = Shift(-Pulled * flip.Pull);
         loosen.Stop();
         loosen.Start();
         return true;
     }
+
+    /// 直接翻到第几天。
+    public void Jump(int day) => flip.Jump(day);
 
     private const double Pulled = 16;
     private static Avalonia.Media.Transformation.TransformOperations Shift(double x) =>
@@ -138,14 +139,14 @@ public sealed class TodayPage : StackPanel, ITurnable
     private void Refresh(int direction)
     {
         var now = clock();
-        var day = now.Date.AddDays(dial.Index);
+        var day = now.Date.AddDays(flip.Index);
         title.Text = Event.DayName(day, now);
         for (var i = 0; i < Days; i++)
         {
             var date = now.Date.AddDays(i);
             var has = agenda.Day(date, now).Count > 0 || (i == 0 && agenda.Shelved.Count > 0);
             dots[i].Background = has ? Look.Tint : Quiet;
-            dots[i].Width = i == dial.Index ? 16 : 6;
+            dots[i].Width = i == flip.Index ? 16 : 6;
         }
 
         var items = Items(day, now);
@@ -153,10 +154,10 @@ public sealed class TodayPage : StackPanel, ITurnable
         // 事多时省掉过去了的日程，它们没什么要做的了。还要做的全列出来。
         var gone = timed.Where(i => i.Event.Kind == Kind.Event && i.At < now).Take(Math.Max(0, items.Count - Plenty)).ToHashSet();
         var kept = items.Where(i => !gone.Contains(i)).ToList();
-        var next = timed.FirstOrDefault(i => dial.Index == 0 && i.At >= now);
+        var next = timed.FirstOrDefault(i => flip.Index == 0 && i.At >= now);
         var entries = kept.Select(i => new Entry(i, !i.IsShelved && i.Event.Kind == Kind.Event && i.At < now, i == next)).ToList();
         // 圆点插在过去的和没到的中间。
-        var bead = dial.Index == 0 ? entries.Count(e => !e.Item.IsShelved && e.Item.At < now) : -1;
+        var bead = flip.Index == 0 ? entries.Count(e => !e.Item.IsShelved && e.Item.At < now) : -1;
 
         object[] signature = [day, bead, .. entries];
         if (direction == 0 && signature.SequenceEqual(shownRows)) { ShowMedia(); return; }
