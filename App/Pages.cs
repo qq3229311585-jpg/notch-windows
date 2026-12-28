@@ -186,7 +186,7 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
     private const double RulerRoom = 42;
     private readonly CheckTile tile = new();
     private readonly StrikeText name;
-    private readonly TextBlock time;
+    private readonly RollText time = new();
     private readonly Ruler? ruler;
     private readonly Border? fold;
     private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(150) };
@@ -206,8 +206,8 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         // 还没到的往上取整，早到的几秒不算少一分钟。
         var late = (int)Math.Floor((now - reminder.Start).TotalMinutes);
         // 右边写这会儿几点。推迟过、晚弹了的提醒都不提晚了多久，日程才说开始多久了。
-        time = Look.One($"{now:HH:mm}");
-        if (late < 0 || (late > 0 && isEvent)) time.Text = Span(Math.Abs(late)) + (late > 0 ? "前" : "后");
+        time.Set(late < 0 || (late > 0 && isEvent) ? Span(Math.Abs(late)) + (late > 0 ? "前" : "后") : $"{now:HH:mm}");
+        time.VerticalAlignment = VerticalAlignment.Center;
         time.TextAlignment = Avalonia.Media.TextAlignment.Right;
         // 提醒的钟点会换成「20 分钟后」，位置先留够，标题才不跳。
         if (!isEvent) time.MinWidth = 68;
@@ -242,8 +242,7 @@ public sealed class DuePage : StackPanel, ITurnable, IShaped
         var (rest, color) = (time.Text, time.Foreground);
         ruler.Stepped += index =>
         {
-            time.Text = index == 0 ? rest : $"{ReminderQueue.SnoozeMinutes[index - 1]} 分钟后";
-            time.Foreground = index == 0 ? color : Look.Tint;
+            time.Set(index == 0 ? rest : $"{ReminderQueue.SnoozeMinutes[index - 1]} 分钟后", index == 0 ? color : Look.Tint);
             Ticked?.Invoke(index);
         };
         ruler.Chosen += index => Dispatcher.UIThread.Post(() =>

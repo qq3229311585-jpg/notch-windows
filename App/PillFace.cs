@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -15,8 +16,10 @@ public sealed class PillFace : Panel
     public static readonly Size Blank = new(64, 22);
     private const double Art = 22, Edge = 5, TitleLeft = Edge + Art + 10, Right = 12;
 
-    private readonly Border art = new() { Width = Art, Height = Art, CornerRadius = new CornerRadius(7), ClipToBounds = true };
-    private readonly TextBlock title = Look.One("", color: Look.White);
+    private readonly Border art = new() { Width = Art, Height = Art, CornerRadius = new CornerRadius(Art / 2), ClipToBounds = true };
+    private readonly RollText title = new(color: Look.White) { HorizontalAlignment = HorizontalAlignment.Left };
+    /// 歌名按长成后的宽摆好，这个框只露黑块已经长到的部分。
+    private readonly Panel window = new() { ClipToBounds = true };
     private readonly Waves waves = new();
     private readonly Progress progress = new();
     private readonly Ellipse dot = new();
@@ -30,8 +33,9 @@ public sealed class PillFace : Panel
     {
         ClipToBounds = true;
         VerticalAlignment = VerticalAlignment.Top;
-        title.Transitions = [Look.Glide(OpacityProperty, 200)];
-        Children.AddRange([art, title, waves, progress, dot]);
+        window.Transitions = [Look.Glide(OpacityProperty, 90)];
+        window.Children.Add(title);
+        Children.AddRange([art, window, waves, progress, dot]);
     }
 
     /// 药丸正露着。藏起来、被卡片盖住时一次都不重画。
@@ -43,6 +47,9 @@ public sealed class PillFace : Panel
             Run();
         }
     }
+
+    /// 现在露着的封面。
+    public Border? Cover => art.IsVisible ? art : null;
 
     /// 在按时重画。查的时候用。
     public bool IsTicking => waves.IsTicking || progress.IsTicking;
@@ -56,7 +63,7 @@ public sealed class PillFace : Panel
         var isEmpty = next.State == PillState.Empty;
         dot.IsVisible = isEmpty;
         art.IsVisible = !isEmpty && media is not null;
-        title.IsVisible = art.IsVisible;
+        window.IsVisible = art.IsVisible;
         waves.IsVisible = media?.Kind == MediaKind.Music && !isEmpty;
         progress.IsVisible = media?.Kind == MediaKind.Video && !isEmpty;
         if (media is not null && !isEmpty)
@@ -71,10 +78,12 @@ public sealed class PillFace : Panel
                 art.Child = picture is null ? Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim) : null;
             }
             // 缩回去的时候字留着慢慢淡掉。
-            if (title.Text != media.Title) title.Text = media.Title;
+            title.Set(media.Title);
             progress.Session = media;
         }
-        title.Opacity = next.ShowsTitle ? 1 : 0;
+        window.Opacity = next.ShowsTitle ? 1 : 0;
+        // 缩回去时宽不变，字留在原处淡掉，不变成省略号。
+        if (next.ShowsTitle) title.Width = SizeFor(next).Width - TitleLeft - 10 - MarkWidth - Right;
         InvalidateArrange();
         Run();
     }
@@ -93,7 +102,7 @@ public sealed class PillFace : Panel
         if (!next.ShowsTitle || next.Session is not { } media) return new Size(Narrow, Tall);
         var words = Look.One(media.Title, color: Look.White);
         // 量字要用窗口里的字体。
-        words.FontFamily = title.FontFamily;
+        words.FontFamily = GetValue(TextElement.FontFamilyProperty);
         words.Measure(Size.Infinity);
         var mark = media.Kind == MediaKind.Video ? progress.Width : waves.Width;
         var width = Math.Ceiling(TitleLeft + words.DesiredSize.Width + 10 + mark + Right);
@@ -106,7 +115,7 @@ public sealed class PillFace : Panel
         var (w, h) = (final.Width, final.Height);
         art.Arrange(new Rect(Edge, (h - Art) / 2, Art, Art));
         var room = Math.Max(0, w - TitleLeft - 10 - MarkWidth - Right);
-        title.Arrange(new Rect(TitleLeft, (h - title.DesiredSize.Height) / 2, room, title.DesiredSize.Height));
+        window.Arrange(new Rect(TitleLeft, (h - title.DesiredSize.Height) / 2, room, title.DesiredSize.Height));
         waves.Arrange(new Rect(w - Right - waves.Width, (h - waves.Height) / 2, waves.Width, waves.Height));
         progress.Arrange(new Rect(w - Right - progress.Width, (h - progress.Height) / 2, progress.Width, progress.Height));
         dot.Arrange(new Rect((w - 6) / 2, (h - 6) / 2, 6, 6));

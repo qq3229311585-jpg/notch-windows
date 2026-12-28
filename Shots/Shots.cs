@@ -138,6 +138,23 @@ Desk("9e-播放器-没时长", w => w.Open(Playing(Sample.Video(canSeek: false, 
 Desk("9f-播放器-没歌手没封面", w => w.Open(Playing(Sample.Song(artist: "", cover: false))));
 Desk("9g-播放器-没别的事", w => w.Open(Playing(song, nothing)));
 
+// 停稳时窗口只跟黑块一样大。
+var exact = new NotchWindow(new Nowhere(default));
+void Fits(string name, Action act)
+{
+    act();
+    Run(1600);
+    var (seen, black) = (new Size(exact.Width, exact.Height), exact.Black);
+    Check($"停稳时窗口正好-{name}", seen == black);
+    if (seen != black) Console.WriteLine($"  窗口 {seen}，黑块 {black}");
+}
+Fits("药丸", () => exact.Pill = new(PillState.Playing, false, song));
+Fits("露歌名", () => exact.Pill = new(PillState.Playing, true, song));
+Fits("播放器", () => exact.Open(new PlayerPage(Sample.Agenda(Path.Combine(folder, "数据-正好"), Sample.Full), () => Sample.Now, song, (_, _) => () => { }, _ => { }, _ => { })));
+Fits("收回药丸", exact.Retract);
+Fits("提醒", () => exact.Open(new DuePage(package, now)));
+exact.Hide();
+
 // 藏起来、暂停以后不能再按时重画。
 var quiet = new NotchWindow(new Nowhere(default));
 quiet.Pill = new(PillState.Playing, false, song);

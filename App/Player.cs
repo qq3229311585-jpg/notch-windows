@@ -15,7 +15,7 @@ public interface IPullable
 }
 
 /// 放着东西时鼠标停上去：封面、进度、三个按钮，下面一行是下一件要做的事。
-public sealed class PlayerPage : StackPanel, IPullable
+public sealed class PlayerPage : StackPanel, IPullable, IHasCover
 {
     private static readonly IBrush Over = new SolidColorBrush(Color.FromArgb(26, 255, 255, 255));
 
@@ -25,10 +25,10 @@ public sealed class PlayerPage : StackPanel, IPullable
     private readonly Action<TimeSpan> seek;
     private readonly EventRows lines;
     private readonly Border art = new() { Width = 56, Height = 56, CornerRadius = new CornerRadius(12), ClipToBounds = true };
-    private readonly TextBlock title = Look.One("", 16, true), artist = Look.One("");
+    private readonly RollText title = new(16, true), artist = new();
     private readonly Scrubber scrubber = new();
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 18, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly Panel next = new() { Margin = new Thickness(0, 20, 0, 0) };
+    private readonly Panel next = new() { Margin = new Thickness(0, 20, 0, -8) };
     private MediaSession media;
     private byte[]? cover;
     private Avalonia.Media.Imaging.Bitmap? picture;
@@ -40,6 +40,8 @@ public sealed class PlayerPage : StackPanel, IPullable
     public event Action? ListWanted;
 
     public bool IsDragging => scrubber.IsDragging;
+    public Border? Cover => art;
+    private bool wasDragging;
 
     public PlayerPage(Agenda agenda, Func<DateTime> clock, MediaSession media, Func<Event, DateTime, Action?> finish,
         Action<MediaCommand> send, Action<TimeSpan> seek)
@@ -88,7 +90,7 @@ public sealed class PlayerPage : StackPanel, IPullable
             art.Background = picture is null ? Look.Glass : new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
             art.Child = picture is null ? Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim) : null;
         }
-        title.Text = media.Title;
+        title.Set(media.Title);
         scrubber.Session = media;
         scrubber.IsVisible = media.Duration > TimeSpan.Zero;
         ShowWords();
@@ -121,8 +123,11 @@ public sealed class PlayerPage : StackPanel, IPullable
     /// 拖着的时候歌手那行写时间。
     private void ShowWords()
     {
-        artist.Text = scrubber.IsDragging ? $"{Time(scrubber.Where)} / {Time(media.Duration)}"
+        var text = scrubber.IsDragging ? $"{Time(scrubber.Where)} / {Time(media.Duration)}"
             : media.Artist.Length > 0 ? media.Artist : media.AppName;
+        // 开始拖、松手时滚一下；拖着的时候数字直接跳。
+        artist.Set(text, roll: !(scrubber.IsDragging && wasDragging));
+        wasDragging = scrubber.IsDragging;
     }
 
     private static string Time(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : $"{(int)t.TotalMinutes}:{t:ss}";

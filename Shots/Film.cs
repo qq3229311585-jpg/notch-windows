@@ -145,6 +145,17 @@ static class Film
                 ];
             });
         }
+        // 缩到一半鼠标又回来。
+        {
+            var day = Sample.Agenda(folder + "-数据-" + Guid.NewGuid().ToString("N"), Sample.Full);
+            PlayerPage Page() => new(day, () => Sample.Now, Sample.Song(), (_, _) => () => { }, _ => { }, _ => { });
+            Playing("药丸-缩一半又回来", 4, Sample.Song(), (_, _) =>
+            [
+                (0.6, w => w.Open(Page())),
+                (2.0, w => w.Retract()),
+                (2.13, w => w.Open(Page())),
+            ]);
+        }
         Playing("药丸-歌停了再收卡片", 5, Sample.Song(), (_, play) =>
         [
             (1.0, w => w.Open(Pages.Message("改好了"))),
@@ -256,7 +267,7 @@ static class Film
                 tick?.Invoke(window);
                 using (var frame = Desk(window))
                 using (var file = File.Create(Path.Combine(to, $"{i:0000}.png"))) frame.Save(file, new PngBitmapEncoderOptions());
-                var left = (i + 1) * 40 - clock.ElapsedMilliseconds;
+                var left = (i + 1) * 30 - clock.ElapsedMilliseconds;
                 if (left > 0) Thread.Sleep((int)left);
             }
             window.Hide();

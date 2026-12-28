@@ -12,7 +12,7 @@ using Notch.Core;
 namespace Notch;
 
 /// 鼠标停在刘海上出来的清单：一天一页，左右滑换天。
-public sealed class TodayPage : StackPanel, ITurnable
+public sealed class TodayPage : StackPanel, ITurnable, IHasCover
 {
     private const int Days = 7, Plenty = 6;
     private const double Bleed = EventRows.Bleed, NameLeft = EventRows.NameLeft;
@@ -35,6 +35,7 @@ public sealed class TodayPage : StackPanel, ITurnable
     private Control? current;
     private object[] shownRows = [];
     private readonly Dictionary<(string, DateTime), (EventEntry Entry, EventRows.Row Row)> rows = [];
+    public Border? Cover { get; private set; }
     private MediaSession? media;
     private byte[]? cover;
     private Avalonia.Media.Imaging.Bitmap? picture;
@@ -274,9 +275,12 @@ public sealed class TodayPage : StackPanel, ITurnable
         }
         music.Children.Clear();
         ring = null;
+        Cover = null;
+        // 最后一行字上下居中，看着下面会比两边空，让回去一点。
+        Margin = new Thickness(0, 0, 0, media is null ? -8 : 0);
         if (media is null) { music.Glide(height, null); return; }
 
-        var art = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Look.Glass };
+        var art = Cover = new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Look.Glass };
         if (picture is not null) art.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
         else art.Child = Look.Picture(media.Kind == MediaKind.Music ? Icon.Note : Icon.Play, Look.Dim);
         var words = new StackPanel
