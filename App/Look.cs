@@ -10,7 +10,7 @@ using Notch.Core;
 
 namespace Notch;
 
-public enum Icon { Undo, Enter, Cross, Again, Play, Pause, Next, Previous, Back, Forward, Note }
+public enum Icon { Undo, Enter, Cross, Again, Play, Pause, Next, Previous, Back, Forward, Note, Out }
 
 /// 能左右滑的页面。
 public interface ITurnable
@@ -82,6 +82,7 @@ public static class Look
             Icon.Cross => "M4.2,4.2 L11.8,11.8 M11.8,4.2 L4.2,11.8",
             Icon.Again => "M12.9,8.4 A4.9,4.9 0 1 1 11.3,4.4 M11.5,1.9 V4.8 H8.6",
             Icon.Play => "M5.6,3.6 L12.4,8 L5.6,12.4 Z",
+            Icon.Out => "M4.4,11.6 L11.6,4.4 M6.2,4.4 H11.6 V9.8",
             Icon.Next => "M3.8,4 L10,8 L3.8,12 Z M12.4,4 V12",
             Icon.Previous => "M12.2,4 L6,8 L12.2,12 Z M3.6,4 V12",
             // 退 10 秒、进 10 秒：两个尖，不写数字。

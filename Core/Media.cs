@@ -17,7 +17,9 @@ public sealed record MediaSession(
     public DateTimeOffset At { get; init; } = DateTimeOffset.Now;
 
     /// 软件自己说了就信它；没说再看是什么软件。
-    public MediaKind Kind => MediaApps.KindOf(App) ?? Hint ?? MediaKind.Video;
+    public MediaKind Kind => IsLoudOnly ? MediaKind.Music : MediaApps.KindOf(App) ?? Hint ?? MediaKind.Video;
+    /// 系统没报播放信息，只听得出这个软件在出声。没有进度，右边一律画音浪。
+    public bool IsLoudOnly { get; init; }
     public string AppName => MediaApps.NameOf(App);
 
     /// 现在放到哪了。停着就是量到的那个位置。
@@ -65,6 +67,13 @@ public static class MediaApps
         ("360se", "360 浏览器", null),
         ("360chrome", "360 极速浏览器", null),
         ("qqbrowser", "QQ 浏览器", null),
+        ("sogouexplorer", "搜狗浏览器", null),
+        ("quark", "夸克", null),
+        ("brave", "Brave", null),
+        ("opera", "Opera", null),
+        ("vivaldi", "Vivaldi", null),
+        ("mgtv", "芒果 TV", MediaKind.Video),
+        ("wmplayer", "媒体播放器", null),
         // 系统自带的播放器，歌和视频都放。
         ("zunemusic", "媒体播放器", null),
         ("zunevideo", "电影和电视", MediaKind.Video),
@@ -76,6 +85,10 @@ public static class MediaApps
             if (app.Contains(known.Key, StringComparison.OrdinalIgnoreCase)) return known;
         return null;
     }
+
+    /// 是看视频、听歌的软件，或者浏览器。不认识的一律不算，游戏、聊天、会议就都挡在外面了。
+    /// 很多软件里嵌着 Edge 的网页组件，名字也带 msedge，那是别的软件在出声。
+    public static bool IsPlayer(string app) => Find(app) is not null && !app.Contains("webview", StringComparison.OrdinalIgnoreCase);
 
     public static MediaKind? KindOf(string app) => Find(app)?.Kind;
 

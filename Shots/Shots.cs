@@ -156,6 +156,21 @@ Desk("9k-播放器-歌词-歌名长", w => w.Open(Singing(paused with { Title = 
 Desk("9l-播放器-歌词-句子长", w => w.Open(Singing(paused, "这一句特别特别长长到一行怎么也写不下只好分成两行来写完它")));
 Desk("9m-播放器-歌词-歌名歌词都长", w => w.Open(Singing(paused with { Title = "把这首特别长的歌名从头到尾一个字一个字地念一遍给你听 (2004 北京演唱会)", Artist = "好几位歌手 / 另一位歌手 / 还有一位" }, "这一句特别特别长长到一行怎么也写不下只好分成两行")));
 
+// 系统没有播放信息，只知道哪个软件在出声。
+Desk("9n-药丸-哪个软件在放", w => w.Pill = new(PillState.Playing, Sample.Noisy()));
+Desk("9o-哪个软件在放", w => w.Open(new LoudPage(Sample.Noisy(), () => { })));
+Desk("9p-哪个软件在放-名字长没图标", w => w.Open(new LoudPage(Sample.Noisy("360chrome.exe", false), () => { })));
+var fronts = 0;
+Desk("检查-回到那个窗口", w =>
+{
+    var page = new LoudPage(Sample.Noisy(), () => fronts++);
+    w.Open(page);
+    Run(700);
+    var button = page.GetVisualDescendants().OfType<Control>().Last(c => c.Bounds is { Width: 34, Height: 34 });
+    Click(w, button.TranslatePoint(new(17, 17), w)!.Value);
+});
+if (only is null) Check("点了回到那个窗口", fronts == 1);
+
 if (only is not null && only is not ["窗口"]) return;
 
 // 停稳时窗口只跟黑块一样大。

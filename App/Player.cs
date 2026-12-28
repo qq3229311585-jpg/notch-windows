@@ -298,3 +298,29 @@ public sealed class PlayerPage : Panel, IPullable, IHasCover, IWide
         }
     }
 }
+
+/// 系统没有播放信息，只知道是哪个软件在出声：图标、名字，点右边回到那个窗口。
+/// 没有进度，也没有可靠的暂停，就不放那些按钮。
+public sealed class LoudPage : Panel, IShaped, IPullable, IHasCover
+{
+    private readonly Border icon = new() { Width = 34, Height = 34, CornerRadius = new CornerRadius(8), ClipToBounds = true, VerticalAlignment = VerticalAlignment.Center };
+
+    /// 什么软件，看有没有换了一个。
+    public string App { get; }
+    public event Action? ListWanted;
+
+    public LoudPage(MediaSession media, Action front)
+    {
+        App = media.App;
+        var picture = CoverPicture.Read(media.Cover);
+        icon.Background = picture is null ? Look.Glass : new ImageBrush(picture) { Stretch = Stretch.UniformToFill };
+        if (picture is null) icon.Child = Look.Picture(Icon.Note, Look.Dim);
+        Children.Add(Pages.Line(icon, Look.One(media.Title, 15, true), Look.Button(Icon.Out, "回到那个窗口", front)));
+    }
+
+    public Border? Cover => icon;
+    public double LeastWidth => 220;
+    public bool Wraps => false;
+    public Thickness Edge => new(22, 13, 22, 13);
+    public void Pull() => ListWanted?.Invoke();
+}

@@ -60,6 +60,13 @@ public sealed class NotchApp : Application
     private readonly IMediaWatcher watcher = new MacMedia();
 #endif
     private MediaSession? media;
+    /// 系统没报播放信息，但听得出在放的那个软件。
+    private MediaSession? noisy = null;
+#if WINDOWS
+    private WindowsEars? ears;
+#endif
+    /// 该给药丸看的那一份：有正经播放信息的优先。
+    private MediaSession? OnShow => media is { IsPlaying: true } ? media : noisy ?? media;
     private DuePage? due;
     private ConfirmPage? confirm;
     /// 鼠标停出来的那一页：清单或者播放器。
@@ -158,6 +165,11 @@ public sealed class NotchApp : Application
             if (player is not null) player.Media = now;
         });
         _ = watcher.StartAsync();
+#if WINDOWS
+        ears = new WindowsEars();
+        ears.Changed += now => Dispatcher.UIThread.Post(() => noisy = now);
+        life.Exit += (_, _) => ears.Dispose();
+#endif
         AddTray(life);
 #if WINDOWS
         // 头一次打开就设成开机自己启动，一直在后台。用户在设置里关掉以后不再动它。
@@ -233,7 +245,13 @@ public sealed class NotchApp : Application
     }
 
     /// 问一下药丸该是什么样。
-    private void UpdatePill() => window.Pill = pill.Update(media, desktop.IsFullscreen, settings, DateTimeOffset.Now);
+    private void UpdatePill()
+    {
+#if WINDOWS
+        ears!.IsWanted = settings.ShowsPlaying && media is not { IsPlaying: true };
+#endif
+        window.Pill = pill.Update(OnShow, desktop.IsFullscreen, settings, DateTimeOffset.Now);
+    }
 
     private void Beat()
     {
@@ -250,7 +268,7 @@ public sealed class NotchApp : Application
         if (due is not null && leaving is null && due.Fuse.IsHeld != isPointed) due.Fuse.IsHeld = isPointed;
         // 提醒比清单和播放器要紧。鼠标可能一直忘在顶上，不能等它挪开。
         var isStill = hover.IsStill(desktop.Cursor, window.IsDragging || window.IsSwiping, DateTimeOffset.Now);
-        var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && media?.IsPlaying != true);
+        var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && OnShow?.IsPlaying != true);
         if (leaving is null && (!window.IsOpen || (isPeeking && isStill)) && queue.Tick(DateTimeOffset.Now, around) is { } reminder)
         {
             ShowDue(reminder);
@@ -300,7 +318,21 @@ public sealed class NotchApp : Application
     /// 放着东西先给播放器，不然是清单。
     private void Peek()
     {
-        if (media is not null && pill.HasPlayer(DateTimeOffset.Now))
+        if (OnShow is { IsLoudOnly: true } one && pill.HasPlayer(DateTimeOffset.Now))
+        {
+            (list, player) = (null, null);
+            var page = new LoudPage(one, () =>
+            {
+                Log.Note("点了回到那个窗口");
+                PutAway();
+#if WINDOWS
+                WindowsEars.Front(one.App);
+#endif
+            });
+            page.ListWanted += ShowList;
+            window.Open(page);
+        }
+        else if (media is not null && pill.HasPlayer(DateTimeOffset.Now))
         {
             list = null;
             player = new PlayerPage(media, Send, to => _ = watcher.SeekAsync(to)) { Lyrics = lyrics };

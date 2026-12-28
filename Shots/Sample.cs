@@ -44,6 +44,24 @@ static class Sample
         new("bilibili.exe", "一口气看完故宫六百年", "", isPlaying, TimeSpan.FromSeconds(500), TimeSpan.FromSeconds(duration))
         { CanSeek = canSeek };
 
+    /// 只听得出是哪个软件在放。图标是画的地球，不是谁家的。
+    public static MediaSession Noisy(string app = "msedge.exe", bool hasIcon = true) => Loud.Session(app, hasIcon ? Globe() : null);
+
+    private static byte[] Globe()
+    {
+        using var image = new RenderTargetBitmap(new PixelSize(64, 64));
+        using (var c = image.CreateDrawingContext())
+        {
+            var line = new Pen(Brush.Parse("#F4F6FC"), 3);
+            c.DrawEllipse(Brush.Parse("#2F7DE1"), null, new Point(32, 32), 30, 30);
+            c.DrawEllipse(null, line, new Point(32, 32), 13, 30);
+            foreach (var y in new[] { 18, 32, 46 }) c.DrawLine(line, new Point(4, y), new Point(60, y));
+        }
+        var stream = new MemoryStream();
+        image.Save(stream, new PngBitmapEncoderOptions());
+        return stream.ToArray();
+    }
+
     /// 样例封面：傍晚的山、深蓝的夜、黑白的。
     public enum Art { Sunset, Night, Mono }
 
