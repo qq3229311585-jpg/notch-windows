@@ -9,6 +9,11 @@ public sealed class Hover
     public static readonly TimeSpan OnEdge = TimeSpan.FromSeconds(0.4);
     public static readonly TimeSpan Away = TimeSpan.FromSeconds(0.4);
 
+    /// 看着清单、播放器时，手停下这么久，到点的提醒才顶上来，免得正要点的时候换掉。
+    public static readonly TimeSpan Still = TimeSpan.FromSeconds(1.5);
+
+    private (double X, double Y)? at;
+    private DateTimeOffset moved;
     private DateTimeOffset? since, left;
     private bool isBlocked;
 
@@ -31,6 +36,13 @@ public sealed class Hover
         since = null;
         left = isPointed ? null : left ?? now;
         return now - left >= Away;
+    }
+
+    /// 每次都要问，才知道鼠标是什么时候停下的。isBusy 是正在滑、正在拖。
+    public bool IsStill((double X, double Y) cursor, bool isBusy, DateTimeOffset now)
+    {
+        if (isBusy || cursor != at) (at, moved) = (cursor, now);
+        return now - moved >= Still;
     }
 
     /// 刚上滑收起、或者别的东西刚收走：鼠标要先离开一次才再打开。

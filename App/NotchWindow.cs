@@ -53,6 +53,8 @@ public sealed class NotchWindow : Window
     /// 在药丸上点了一下，或者往下拉。
     public event Action? PillOpened;
     private bool isPressed;
+    /// 手指还在滑。
+    public bool IsSwiping => DateTime.UtcNow - lastSwipe < TimeSpan.FromMilliseconds(250);
     /// 进度条拖着的时候鼠标常会滑出去。
     public bool IsDragging => IsOpen && host.Child is PlayerPage { IsDragging: true };
     /// 药丸里的东西正在按时重画。查的时候用。

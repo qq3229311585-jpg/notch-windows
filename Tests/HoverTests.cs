@@ -46,4 +46,18 @@ public class HoverTests
         Assert.False(Open(7));
         Assert.True(Open(7.4));
     }
+
+    [Fact]
+    public void A_reminder_waits_until_the_mouse_rests()
+    {
+        bool Still(double seconds, double x, bool isBusy = false) => hover.IsStill((x, 0), isBusy, Start.AddSeconds(seconds));
+        Assert.False(Still(0, 10));
+        Assert.False(Still(1.4, 10));
+        Assert.True(Still(1.5, 10));
+        // 动一下、滑一下、拖一下都重新算。
+        Assert.False(Still(1.6, 11));
+        Assert.False(Still(3, 11, isBusy: true));
+        Assert.False(Still(4.4, 11));
+        Assert.True(Still(4.5, 11));
+    }
 }

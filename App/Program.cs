@@ -171,10 +171,16 @@ public sealed class NotchApp : Application
         if (isListening && DateTime.Now - talkedAt > Longest) _ = HeardAsync();
         if (confirm is not null && confirm.Fuse.IsHeld != isPointed) confirm.Fuse.IsHeld = isPointed;
         if (due is not null && leaving is null && due.Fuse.IsHeld != isPointed) due.Fuse.IsHeld = isPointed;
+        // 提醒比清单和播放器要紧。鼠标可能一直忘在顶上，不能等它挪开。
+        var isStill = hover.IsStill(desktop.Cursor, window.IsDragging || window.IsSwiping, DateTimeOffset.Now);
+        var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && media?.IsPlaying != true);
+        if (leaving is null && (!window.IsOpen || (isPeeking && isStill)) && queue.Tick(DateTimeOffset.Now, around) is { } reminder)
+        {
+            ShowDue(reminder);
+            return;
+        }
         if (!window.IsOpen && leaving is null)
         {
-            var around = new Surroundings(desktop.IsFullscreen, desktop.Idle > Away && media?.IsPlaying != true);
-            if (queue.Tick(DateTimeOffset.Now, around) is { } reminder) { ShowDue(reminder); return; }
             // 停一下才下来，路过不算。
             if (hover.ShouldOpen(isPointed, window.HasPill, DateTimeOffset.Now) && !around.IsFullscreen) { isPeeking = true; Peek(); }
         }
