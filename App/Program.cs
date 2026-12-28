@@ -29,10 +29,9 @@ public sealed class NotchApp : Application
     private IDesktop desktop = null!;
     private NotchWindow window = null!;
 #if WINDOWS
-    private readonly IMediaWatcher? player = new WindowsMedia();
+    private readonly IMediaWatcher player = new WindowsMedia();
 #else
-    // Mac 上只试弹窗和语音，识别播放要到 Windows 上试。
-    private readonly IMediaWatcher? player = null;
+    private readonly IMediaWatcher player = new MacMedia();
 #endif
     private MediaSession? media;
     private DuePage? due;
@@ -77,16 +76,13 @@ public sealed class NotchApp : Application
         desktop.TalkStarted += Listen;
         desktop.TalkEnded += () => _ = HeardAsync();
         desktop.TalkCancelled += () => _ = CancelAsync();
-        if (player is not null)
-        {
-            player.Changed += now => Dispatcher.UIThread.Post(() => { media = now; if (isPeeking) list!.Media = now; });
-            _ = player.StartAsync();
-        }
+        player.Changed += now => Dispatcher.UIThread.Post(() => { media = now; if (isPeeking) list!.Media = now; });
+        _ = player.StartAsync();
         AddTray(life);
         var clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         clock.Tick += (_, _) => Beat();
         clock.Start();
-        life.Exit += (_, _) => { player?.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
+        life.Exit += (_, _) => { player.Dispose(); microphone.Dispose(); cloud?.Dispose(); desktop.Dispose(); };
         if (life.Args?.Contains("--demo") == true) Demo();
         if (Cloud.FindKey(Cloud.KeyFile) is null) OpenKeyFile();
         if (life.Args?.Contains("--auto") == true) _ = RehearseAsync(files.Count);
@@ -133,7 +129,7 @@ public sealed class NotchApp : Application
 
     private void Peek()
     {
-        list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, command => _ = player?.SendAsync(command)) { Media = media };
+        list = new TodayPage(agenda, () => DateTime.Now, desktop.TalkKey, Finish, command => _ = player.SendAsync(command)) { Media = media };
         list.Ticked += day => Ring(Chime.Tick, Math.Min(day, 3));
         window.Open(list);
     }
