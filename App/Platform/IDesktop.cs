@@ -10,8 +10,8 @@ public interface IDesktop : IDisposable
     /// 多久没碰键盘鼠标。
     TimeSpan Idle { get; }
     bool IsFullscreen { get; }
-    /// 屏幕最上面有多高会被真刘海挡住。Windows 是 0。
-    double TopInset { get; }
+    /// 真刘海有多大。没有真刘海就是 0，弹窗从屏幕上边滑下来；有就从刘海里长出来。
+    Avalonia.Size Notch { get; }
     /// 说话的键，写给人看的。
     string TalkKey { get; }
     Microphone Microphone();

@@ -31,7 +31,7 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     private bool isTalking, isHeld;
 
     public string TalkKey => "Ctrl + L";
-    public double TopInset => 0;
+    public Avalonia.Size Notch => default;
     public Microphone Microphone() => new WindowsMicrophone();
     public event Action? TalkStarted;
     public event Action? TalkEnded;

@@ -334,37 +334,44 @@ public sealed class Handover : Moving
 /// 那块黑的本身：下面两个圆角，底边能往下坠一块。大小自己慢慢变。
 public sealed class Blob : Moving
 {
-    private const double Length = 0.42;
+    public static readonly TimeSpan Length = TimeSpan.FromSeconds(0.5);
     private Size from, to;
-    private double time = Length, radius = 20, moreWidth, moreHeight, bump, bumpX;
+    private double time = 1, radius = 20, oldRadius = 20, moreWidth, moreHeight, bump, bumpX;
+
+    /// 上面两边往外撇多少，像从真刘海里长出来。没有真刘海就是 0。
+    public double Flare { get; init; }
 
     public Blob() => IsHitTestVisible = false;
 
-    protected override bool IsMoving => time < Length;
+    protected override bool IsMoving => time < 1;
 
     protected override void Advance(double seconds)
     {
-        time += seconds;
+        time += seconds / Length.TotalSeconds;
         // 变小时窗口要等黑块收完才跟着变小，不然会切掉一截。
-        if (time >= Length) InvalidateMeasure();
+        if (time >= 1) InvalidateMeasure();
     }
+
+    /// 有真刘海时带一点点弹，跟 Mac 版一个手感；贴着屏幕边滑下来的不弹。
+    private double Progress => time >= 1 ? 1
+        : Flare > 0 ? 1 - Math.Exp(-7.5 * time) * (Math.Cos(5.2 * time) + 7.5 / 5.2 * Math.Sin(5.2 * time)) : Look.Ease(time);
 
     private Size Now
     {
         get
         {
-            var t = Look.Ease(time / Length);
+            var t = Progress;
             return new Size(from.Width + (to.Width - from.Width) * t, from.Height + (to.Height - from.Height) * t);
         }
     }
 
     public void Resize(Size size, double radius, bool animated)
     {
-        this.radius = radius;
         if (size == to && animated) return;
+        (oldRadius, this.radius) = (this.radius, radius);
         (from, to) = (animated ? Now + new Size(moreWidth, moreHeight) : size, size);
         moreWidth = moreHeight = 0;
-        time = animated ? 0 : Length;
+        time = animated ? 0 : 1;
         if (!animated) bump = 0;
         InvalidateMeasure();
         Wake();
@@ -377,7 +384,9 @@ public sealed class Blob : Moving
         InvalidateVisual();
     }
 
-    protected override Size MeasureOverride(Size available) => new(0, time < Length ? Math.Max(from.Height, to.Height) : to.Height);
+    // 弹的那一下会超出一点，留点地方。
+    protected override Size MeasureOverride(Size available) =>
+        new(0, time < 1 ? Math.Max(from.Height, to.Height) + (Flare > 0 ? 4 : 0) : to.Height);
 
     public override void Render(DrawingContext c)
     {
@@ -385,15 +394,16 @@ public sealed class Blob : Moving
         var width = size.Width + moreWidth;
         var bottom = size.Height + moreHeight;
         // 换成卡片时，坠着的那块跟着落平。
-        var sag = time < Length ? bump * (1 - Look.Ease(time / Length)) : bump;
+        var sag = time < 1 ? bump * (1 - Look.Ease(time)) : bump;
         var left = (Bounds.Width - width) / 2;
         var right = left + width;
-        var r = Math.Min(radius, bottom);
+        var r = Math.Min(oldRadius + (radius - oldRadius) * Math.Clamp(time, 0, 1), bottom);
         var shape = new StreamGeometry();
         using (var g = shape.Open())
         {
-            g.BeginFigure(new Point(left, 0), true);
-            g.LineTo(new Point(right, 0));
+            g.BeginFigure(new Point(left - Flare, 0), true);
+            g.LineTo(new Point(right + Flare, 0));
+            g.QuadraticBezierTo(new Point(right, 0), new Point(right, Flare));
             g.LineTo(new Point(right, bottom - r));
             g.ArcTo(new Point(right - r, bottom), new Size(r, r), 0, false, SweepDirection.Clockwise);
             if (sag > 0.3)
@@ -407,6 +417,8 @@ public sealed class Blob : Moving
             }
             g.LineTo(new Point(left + r, bottom));
             g.ArcTo(new Point(left, bottom - r), new Size(r, r), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(left, Flare));
+            g.QuadraticBezierTo(new Point(left, 0), new Point(left - Flare, 0));
             g.EndFigure(true);
         }
         c.DrawGeometry(Brushes.Black, null, shape);

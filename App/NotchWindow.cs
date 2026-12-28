@@ -9,7 +9,7 @@ using Notch.Platform;
 
 namespace Notch;
 
-/// 那块黑的。平常藏在屏幕上边外面，有事滑下来。
+/// 那块黑的。有真刘海就从刘海里长出来、缩回去；没有就平常藏在屏幕上边外面，有事滑下来。
 public sealed class NotchWindow : Window
 {
     public const double OpenWidth = 320, RestWidth = 180, RestHeight = 26;
@@ -18,20 +18,33 @@ public sealed class NotchWindow : Window
     private const double ListenWidth = 200;
 
     // 黑块和里面的字分开放：黑块自己变大变小，字不跟着挤。
-    private readonly Blob shape = new();
+    private readonly Blob shape;
     private readonly Border host = new() { Width = OpenWidth, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
     private readonly Handover handover = new();
     private readonly Panel all = new();
     private readonly IDesktop desktop;
     private DispatcherTimer? closing;
+    /// 真刘海的大小，每次打开时量。
+    private Size notch;
+    /// 两边多留一点：往外撇的角和弹的那一下都要地方。
+    private readonly double margin;
     private bool isPrepared;
     private bool staysVisible;
 
     public bool IsOpen { get; private set; }
+    /// 正在听或者正在查。
+    public bool IsBusy => host.Child is Voice;
+    /// 两根手指在弹窗上往上滑，意思是先收起来。
+    public event Action? SwipedUp;
+    private double swiped;
+    private DateTime lastSwipe;
 
     public NotchWindow(IDesktop desktop)
     {
         this.desktop = desktop;
+        notch = desktop.Notch;
+        margin = notch.Height > 0 ? 24 : 0;
+        shape = new Blob { Flare = notch.Height > 0 ? 7 : 0 };
         Title = "Notch";
         WindowDecorations = WindowDecorations.None;
         Background = Brushes.Transparent;
@@ -41,7 +54,7 @@ public sealed class NotchWindow : Window
         ShowActivated = false;
         CanResize = false;
         SizeToContent = SizeToContent.Height;
-        Width = OpenWidth;
+        Width = OpenWidth + margin * 2;
         FontFamily = new FontFamily("Microsoft YaHei UI, PingFang SC, sans-serif");
         all.Transitions = [new TransformOperationsTransition
         {
@@ -53,6 +66,20 @@ public sealed class NotchWindow : Window
         // 字换行变高了，黑块跟着变。
         host.SizeChanged += (_, e) => { if (IsOpen && host.Child is not Voice) shape.Resize(new Size(OpenWidth, e.NewSize.Height), 20, animated: true); };
         Content = all;
+        PointerWheelChanged += (_, e) =>
+        {
+            e.Handled = true;
+            var now = DateTime.UtcNow;
+            // 停过一下就是新的一次。滑过头带出来的惯性不会又算一次，因为那时已经收起来了。
+            if (now - lastSwipe > TimeSpan.FromMilliseconds(250)) swiped = 0;
+            lastSwipe = now;
+            if (Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y)) return;
+            // 手指往上，内容跟着往上，这个数是负的。
+            swiped = Math.Min(0, swiped + e.Delta.Y);
+            if (swiped > -SwipeLength || !IsOpen) return;
+            swiped = 0;
+            SwipedUp?.Invoke();
+        };
         SizeChanged += (_, _) => Place();
     }
 
@@ -70,39 +97,46 @@ public sealed class NotchWindow : Window
     public void Open(Control page)
     {
         closing?.Stop();
+        closing = null;
         var wasOpen = IsOpen;
         var before = host.Child as Voice;
         IsOpen = true;
-        Width = OpenWidth;
-        var top = desktop.TopInset > 0 ? desktop.TopInset + 6 : 15;
+        if (!wasOpen) notch = desktop.Notch;
+        var grows = notch.Height > 0;
+        Width = OpenWidth + margin * 2;
+        var top = grows ? notch.Height + 6 : 15;
         host.Padding = new Thickness(18, top, 18, 15);
         host.Child = page;
         host.Measure(new Size(OpenWidth, double.PositiveInfinity));
         var size = new Size(OpenWidth, host.DesiredSize.Height);
         if (page is Voice voice)
         {
-            size = new Size(ListenWidth, voice.Motion == Motion.Dot ? size.Height : desktop.TopInset > 0 ? desktop.TopInset + 14 : 34);
+            var width = grows ? notch.Width + 36 : ListenWidth;
+            size = new Size(width, voice.Motion == Motion.Dot ? size.Height : grows ? notch.Height + 14 : 34);
             voice.Floor = size.Height - top;
             voice.Shaped += shape.Sag;
         }
+        // 从真刘海那么大开始长。正往回缩的时候又打开，就从缩到的地方接着长。
+        if (grows && !IsVisible) shape.Resize(notch, NotchRadius, animated: false);
         // 本来就开着，就从现在的大小长过去；刚滑下来的，直接是该有的大小。
-        shape.Resize(size, 20, animated: wasOpen);
+        shape.Resize(size, 20, animated: wasOpen || grows);
         handover.Stop();
-        if (wasOpen)
+        if (wasOpen || grows)
         {
-            if (page is not Voice)
-            {
-                var isHanded = before?.IsFinished == true;
-                if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point((OpenWidth - before.Width) / 2, top),
-                    before.Bead.Radius, line: top - 3, floor: size.Height);
-                _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 330 : 130));
-            }
-            return;
+            var isHanded = before?.IsFinished == true && page is not Voice;
+            if (isHanded) handover.Play(before!.Motion, before.Bead.Center + new Point(margin + (OpenWidth - before.Width) / 2, top),
+                before.Bead.Radius, line: top - 3, floor: size.Height);
+            if (page is not Voice || !wasOpen) _ = Appear(page, TimeSpan.FromMilliseconds(isHanded ? 330 : 190));
         }
-        if (!staysVisible) Move("translateY(-240px)", animated: false);
+        if (wasOpen) return;
+        if (!staysVisible) Move(grows ? "translateY(0px)" : "translateY(-240px)", animated: false);
         Reveal();
-        Dispatcher.UIThread.Post(() => Move("translateY(0px)", animated: true), DispatcherPriority.Background);
+        if (!grows) Dispatcher.UIThread.Post(() => Move("translateY(0px)", animated: true), DispatcherPriority.Background);
     }
+
+    private const double NotchRadius = 10;
+    /// 滑多长才算，碰到一点不算。
+    private const double SwipeLength = 0.7;
 
     /// 黑块先长开，字再从下面一点浮上来。刚收尾时多等一下，让横线先升上去，不压着字。
     private static async Task Appear(Control part, TimeSpan delay)
@@ -132,27 +166,53 @@ public sealed class NotchWindow : Window
         host.Child = null;
     }
 
-    public void Close(Action? then = null)
+    public void Retract()
     {
         if (!IsOpen) return;
         IsOpen = false;
-        Move("translateY(-240px)", animated: true);
-        closing = new DispatcherTimer { Interval = Slide };
+        if (notch.Height > 0)
+        {
+            handover.Stop();
+            _ = ShrinkAsync(host.Child);
+        }
+        else Move("translateY(-240px)", animated: true);
+        closing = new DispatcherTimer { Interval = notch.Height > 0 ? Fade + Blob.Length : Slide };
         closing.Tick += (_, _) =>
         {
             closing?.Stop();
+            closing = null;
             Rest();
-            then?.Invoke();
         };
         closing.Start();
     }
+
+    private static readonly TimeSpan Fade = TimeSpan.FromMilliseconds(90);
+
+    /// 字先没，黑块再缩回刘海里，不然字会露在外面。
+    private async Task ShrinkAsync(Control? page)
+    {
+        if (page is not null) await Vanish(page);
+        // 等的这一下又打开了，就不缩了。
+        if (!IsOpen) shape.Resize(notch, NotchRadius, animated: true);
+    }
+
+    private static Task Vanish(Control page) => new Animation
+    {
+        Duration = Fade, FillMode = FillMode.Forward,
+        Children =
+        {
+            new KeyFrame { Cue = new Cue(0), Setters = { new Avalonia.Styling.Setter(OpacityProperty, 1.0) } },
+            new KeyFrame { Cue = new Cue(1), Setters = { new Avalonia.Styling.Setter(OpacityProperty, 0.0) } },
+        },
+    }.RunAsync(page);
 
     private void Rest()
     {
         host.Child = null;
         host.Padding = default;
         handover.Stop();
-        if (!staysVisible) { Hide(); return; }
+        // 真刘海本来就在那，不用再露一块。
+        if (!staysVisible || notch.Height > 0) { Hide(); return; }
         Width = RestWidth;
         shape.Resize(new Size(RestWidth, RestHeight), 12, animated: false);
         Move("translateY(0px)", animated: true);
@@ -193,6 +253,7 @@ public sealed class NotchWindow : Window
         var x = Math.Abs(cursor.X - (screen.Bounds.X + ScreenWidth(screen) / 2.0));
         var y = cursor.Y - screen.Bounds.Y;
         if (IsOpen) return x <= OpenWidth / 2 * scale && y >= 0 && y <= Bounds.Height * scale;
+        if (notch.Height > 0) return x <= notch.Width / 2 && y >= 0 && y <= notch.Height;
         var height = staysVisible ? RestHeight * scale : 1;
         return x <= RestWidth / 2 * scale && y >= 0 && y <= height;
     }

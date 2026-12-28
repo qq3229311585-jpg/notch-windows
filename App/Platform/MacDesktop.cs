@@ -26,14 +26,31 @@ public sealed unsafe partial class MacDesktop : IDesktop
         uint key, uint modifiers, KeyID id, nint target, uint options, out nint reference);
     [LibraryImport(Carbon)] private static partial int UnregisterEventHotKey(nint reference);
     [LibraryImport(Carbon)] private static partial uint GetEventKind(nint e);
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public double X, Y, Width, Height; }
     [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint sel_registerName(string name);
+    [LibraryImport(ObjC, StringMarshalling = StringMarshalling.Utf8)] private static partial nint objc_getClass(string name);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial nint Get(nint o, nint selector);
+    [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial Rect GetRect(nint o, nint selector);
     [LibraryImport(ObjC, EntryPoint = "objc_msgSend")] private static partial void Send(nint o, nint selector, nint value);
 
     private static MacDesktop? shared;
     private readonly nint hotKey;
 
     public string TalkKey => "Ctrl + L";
-    public double TopInset => 32;
+    /// 每次现量：换了显示器、改了缩放都跟得上。
+    public Avalonia.Size Notch
+    {
+        get
+        {
+            var screens = Get(objc_getClass("NSScreen"), sel_registerName("screens"));
+            var screen = Get(screens, sel_registerName("firstObject"));
+            if (screen == 0) return default;
+            var height = GetRect(screen, sel_registerName("safeAreaInsets")).X; // 四个数，头一个是上边
+            var left = GetRect(screen, sel_registerName("auxiliaryTopLeftArea"));
+            var right = GetRect(screen, sel_registerName("auxiliaryTopRightArea"));
+            return height > 0 && right.X > left.X + left.Width ? new(right.X - left.X - left.Width, height) : default;
+        }
+    }
     public Microphone Microphone() => new MacMicrophone();
     public event Action? TalkStarted;
     public event Action? TalkEnded;

@@ -24,10 +24,34 @@ static class Film
             Take($"{style}-日程", style, Pages.Saved([meeting], [], "交材料要几点提醒你？", now, () => { }));
         }
 
-        void Take(string name, Motion style, Control result)
+        Take("Mac-提醒", Motion.Dot, Pages.Saved([parcel], [], null, now, () => { }), new(179, 32));
+
+        CheckSwipe();
+
+        // 真的往弹窗上发滚动：往上滑够了才收，往下、横着、碰一下都不算。
+        static void CheckSwipe()
+        {
+            var window = new NotchWindow(new Nowhere(new(179, 32)));
+            var count = 0;
+            window.SwipedUp += () => count++;
+            window.Open(Pages.Message("取快递", "现在"));
+            int After(double x, double y, int times)
+            {
+                count = 0;
+                Thread.Sleep(300);
+                for (var i = 0; i < times; i++) window.MouseWheel(new(180, 50), new(x, y));
+                Dispatcher.UIThread.RunJobs();
+                return count;
+            }
+            var seen = (Up: After(0, -0.16, 6), Down: After(0, 0.16, 6), Side: After(0.3, -0.05, 12), Touch: After(0, -0.16, 2));
+            Console.WriteLine(seen == (1, 0, 0, 0) ? "上滑：对" : $"上滑：不对 {seen}");
+            window.Hide();
+        }
+
+        void Take(string name, Motion style, Control result, Avalonia.Size notch = default)
         {
             var to = Directory.CreateDirectory(Path.Combine(folder, name)).FullName;
-            var window = new NotchWindow(new Nowhere()) { Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)) };
+            var window = new NotchWindow(new Nowhere(notch)) { Background = new SolidColorBrush(Avalonia.Media.Color.FromRgb(120, 150, 180)) };
             window.Open(Pages.Listening(out var voice, style));
             var clock = Stopwatch.StartNew();
             // 有录音就用真的说话声，看圆点是不是真的一大一小。
@@ -40,6 +64,7 @@ static class Film
                 if (step == 0 && t > 2.7) { step++; voice.Gather(); }
                 if (step == 1 && t > 4.7) { step++; _ = voice.FinishAsync(); }
                 if (step == 2 && t > 4.88) { step++; window.Open(result); }
+                if (step == 3 && t > 6.7) { step++; window.Retract(); }
                 Dispatcher.UIThread.RunJobs();
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Dispatcher.UIThread.RunJobs();
@@ -52,12 +77,12 @@ static class Film
         }
     }
 
-    private sealed class Nowhere : IDesktop
+    private sealed class Nowhere(Avalonia.Size notch) : IDesktop
     {
         public (double X, double Y) Cursor => (-1, -1);
         public TimeSpan Idle => default;
         public bool IsFullscreen => false;
-        public double TopInset => 0;
+        public Avalonia.Size Notch => notch;
         public string TalkKey => "Ctrl + L";
         public Microphone Microphone() => new FakeMicrophone([]);
         public event Action? TalkStarted { add { } remove { } }

@@ -37,7 +37,7 @@ public sealed class NotchApp : Application
     private MediaSession? media;
     private DuePage? due;
     private DispatcherTimer? leaving;
-    private bool isPeeking, isListening;
+    private bool isPeeking, isListening, isPutAway;
     private DateTime? pointedSince, leftSince;
     /// 正在听懂的这一句。又按一次就作废，不会两句都记上。
     private CancellationTokenSource thinking = new();
@@ -66,6 +66,7 @@ public sealed class NotchApp : Application
         var files = life.Args?.SkipWhile(a => a != "--hear").Skip(1).ToList() ?? [];
         microphone = files.Count > 0 ? new FakeMicrophone(files) : desktop.Microphone();
         window = new NotchWindow(desktop) { StaysVisible = settings.Rest == RestMode.Visible };
+        window.SwipedUp += PutAway;
         desktop.TalkStarted += Listen;
         desktop.TalkEnded += () => _ = HeardAsync();
         desktop.TalkCancelled += () => _ = CancelAsync();
@@ -100,12 +101,14 @@ public sealed class NotchApp : Application
             if (queue.Tick(DateTimeOffset.Now, around) is { } reminder) { ShowDue(reminder); return; }
             // 停一下才下来，路过不算。
             pointedSince = isPointed ? pointedSince ?? DateTime.UtcNow : null;
-            if (DateTime.UtcNow - pointedSince > Dwell && !around.IsFullscreen) { isPeeking = true; Peek(); }
+            // 刚滑上去收起来的，鼠标还在那也不马上又下来。
+            if (!isPointed) isPutAway = false;
+            if (!isPutAway && DateTime.UtcNow - pointedSince > Dwell && !around.IsFullscreen) { isPeeking = true; Peek(); }
         }
         else if (isPeeking)
         {
             leftSince = isPointed ? null : leftSince ?? DateTime.UtcNow;
-            if (DateTime.UtcNow - leftSince > Dwell) { isPeeking = false; pointedSince = leftSince = null; window.Close(); }
+            if (DateTime.UtcNow - leftSince > Dwell) { isPeeking = false; pointedSince = leftSince = null; window.Retract(); }
         }
     }
 
@@ -134,10 +137,26 @@ public sealed class NotchApp : Application
             if (agenda.Find(reminder.Id) is { } e) Save([new(e.Id, e.Finish(DateTime.Now))]);
             LeaveAfter(1.6);
         };
-        due.Dismissed += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Close(); };
+        due.Dismissed += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Retract(); };
         due.Snoozed += minutes => { queue.Snooze(DateTimeOffset.Now, minutes); LeaveAfter(1.4); };
-        due.Fuse.Finished += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Close(); };
+        due.Fuse.Finished += () => { queue.Ignore(DateTimeOffset.Now); due = null; window.Retract(); };
         window.Open(due);
+    }
+
+    /// 往上一滑：先不管它。到点的过十分钟再提醒一次，跟没人理一样；要改要删的就是不动。
+    private void PutAway()
+    {
+        if (window.IsBusy) return;
+        // 已经勾掉、推迟了，正等着自己收，那就直接收。
+        if (due is not null && leaving is null) queue.Ignore(DateTimeOffset.Now);
+        leaving?.Stop();
+        leaving = null;
+        due = null;
+        asked = null;
+        isPeeking = false;
+        isPutAway = true;
+        pointedSince = leftSince = null;
+        window.Retract();
     }
 
     /// waits：鼠标还停在上面就先不收，等人看完、点完。
@@ -152,7 +171,7 @@ public sealed class NotchApp : Application
             leaving = null;
             due = null;
             asked = null;
-            window.Close();
+            window.Retract();
         };
         leaving.Start();
     }
@@ -204,7 +223,7 @@ public sealed class NotchApp : Application
         if (!isListening) return;
         isListening = false;
         asked = null;
-        window.Close();
+        window.Retract();
         await microphone.StopAsync();
     }
 
