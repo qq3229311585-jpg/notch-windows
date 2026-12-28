@@ -49,16 +49,27 @@ public sealed unsafe partial class WindowsDesktop : IDesktop
     {
         get
         {
-            using var key = Registry.CurrentUser.OpenSubKey(Run);
-            return string.Equals(key?.GetValue("Notch") as string, Command, StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(Run);
+                return string.Equals(key?.GetValue("Notch") as string, Command, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception e) when (IsBlocked(e)) { return false; }
         }
         set
         {
-            using var key = Registry.CurrentUser.CreateSubKey(Run);
-            if (value == true) key.SetValue("Notch", Command);
-            else key.DeleteValue("Notch", false);
+            try
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(Run);
+                if (value == true) key.SetValue("Notch", Command);
+                else key.DeleteValue("Notch", false);
+            }
+            catch (Exception e) when (IsBlocked(e)) { Console.Error.WriteLine($"开机自启没改成：{e.GetType().Name}"); }
         }
     }
+
+    /// 杀毒软件或者公司的电脑可能不让动这里。没改成的话，设置里的开关会自己弹回去。
+    private static bool IsBlocked(Exception e) => e is System.Security.SecurityException or UnauthorizedAccessException or IOException;
 
     public double Top => 0;
     public bool WaitsForAnswer { private get; set; }
