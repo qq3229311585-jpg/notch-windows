@@ -2,6 +2,11 @@
 # 在 Mac 上试用：先退出 Boring Notch，试完自动打开它。按 Control+C 结束。
 cd "${0:A:h}" || exit 1
 app=$PWD/out/mac/Notch.app
+# 上次的还开着就先关掉，不然 open 只会把旧的又叫出来。
+if pkill -f "$app/Contents/MacOS/Notch"; then
+  while pgrep -qf "$app/Contents/MacOS/Notch"; do sleep 0.2; done
+  sleep 2 # 上次的脚本这时会把 Boring Notch 开回来，等它开好再关
+fi
 # 上次开着的时候做好的新版，现在换上。
 [[ -d out/mac-next/Notch.app ]] && rm -rf out/mac && mv out/mac-next out/mac
 was=0
