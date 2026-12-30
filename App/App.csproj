@@ -5,7 +5,7 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>Notch</RootNamespace>
     <AssemblyName>Notch</AssemblyName>
-    <Version>0.9.0</Version>
+    <Version>0.9.1</Version>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationIcon>Icon.ico</ApplicationIcon>
     <!-- 测试版：-p:Trial=true，日志记得细，菜单里多一个「打开日志」。 -->
@@ -22,12 +22,13 @@
     <Compile Remove="Platform/Windows*.cs" />
     <!-- 只有 Windows 要带，Mac 上直接用系统里的。 -->
     <EmbeddedResource Remove="Sounds/Apple/*.wav" />
+    <EmbeddedResource Remove="Sounds/Drop.wav" />
   </ItemGroup>
   <ItemGroup Condition="$(TargetFramework.Contains('windows'))">
     <Compile Remove="Platform/Mac*.cs" />
   </ItemGroup>
-  <!-- 提示音跟 Mac 刘海一样的原声，先跑 取苹果声音.sh。 -->
-  <ItemGroup Condition="$(TargetFramework.Contains('windows'))">
+  <!-- 提示音跟 Mac 刘海一样的原声，先跑 取苹果声音.sh。公开的包不带：-p:Public=true。 -->
+  <ItemGroup Condition="$(TargetFramework.Contains('windows')) And '$(Public)' != 'true'">
     <EmbeddedResource Include="Sounds/Apple/*.wav" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

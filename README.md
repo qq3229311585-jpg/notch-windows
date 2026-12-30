@@ -16,7 +16,7 @@
 
 日程和提醒的分法：过了那个点就过去了的是日程，没做还得补的是提醒；用户说了就听用户的。
 
-打 Windows 版：`zsh 打Windows包.sh`，在 `out/Notch-Windows.zip`，里面有自己的千问密钥；给别人用、要上传时加 `--没密钥`，在 `out/Notch-Windows-NoKey.zip`。出错记在那台电脑的 `%AppData%\Notch\log.txt`
+打 Windows 版：`zsh 打Windows包.sh`，在 `out/Notch-Windows.zip`，里面有自己的千问密钥；给别人用加 `--没密钥`，在 `out/Notch-Windows-NoKey.zip`；公开上传只能用 `--公开`（不带密钥，也不带苹果的声音），在 `out/Notch-Windows-Public.zip`。出错记在那台电脑的 `%AppData%\Notch\log.txt`
 
 记下的事在本机 `events.json`，连了苹果日历就两边对，规矩写在 `ICLOUD.md`。手机日历里别的事只提醒，不改，也不发给 AI。
 
